@@ -8,10 +8,10 @@ import re
 import socket
 import tempfile
 import time
+import tomllib
 from pathlib import Path
 
 import tomli_w
-import tomllib
 
 from .model import (
     CONFIG,

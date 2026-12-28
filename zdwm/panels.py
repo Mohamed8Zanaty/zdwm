@@ -216,7 +216,7 @@ class Panels:
             else:
                 if view.currentRow() < 0:
                     return
-                i, g, name, key = found[view.currentRow()]
+                i, _group, name, key = found[view.currentRow()]
                 custom = i >= len(ACTIONS)
                 if mode == "Reset":
                     if custom:

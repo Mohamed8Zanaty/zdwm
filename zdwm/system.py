@@ -124,7 +124,7 @@ def metrics():
     connection = probe("nmcli", "-t", "-f", "NAME,TYPE", "connection", "show", "--active")
     up = int(float(Path("/proc/uptime").read_text().split()[0])) // 60
     count = len(probe("xbps-query", "-l").splitlines())
-    issues, notes = doctor()
+    issues, _notes = doctor()
     data = {
         "CPU": f"{max(0, 100 * (1 - (rest - idle) / max(1, end - total))):.0f}%",
         "Memory": f"{used:.1f} / {size:.1f} GiB",

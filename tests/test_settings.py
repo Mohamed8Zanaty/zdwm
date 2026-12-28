@@ -4,12 +4,12 @@ import os
 import runpy
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 import tomli_w
-import tomllib
 
 from zdwm import bindings, model, render, store, system
 

@@ -3,9 +3,8 @@
 import os
 import re
 import shlex
-from pathlib import Path
-
 import tomllib
+from pathlib import Path
 
 from .bindings import ACTIONS, MAX_CUSTOM, entries, parse
 

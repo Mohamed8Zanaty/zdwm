@@ -3,10 +3,10 @@
 import configparser
 import json
 import re
+import tomllib
 from pathlib import Path
 
 import tomli_w
-import tomllib
 
 from .bindings import entries, parse
 from .model import GEN, LAYOUTS, MODULES, ROOT, command, require

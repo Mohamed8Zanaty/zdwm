@@ -159,8 +159,8 @@ def center(button=1, demo=False):
                 ctl("-p", k, {3: "play-pause", 4: "previous", 5: "next"}[button], strict=True)
             return
 
-        def meta(field):
-            return ctl("-p", k, "metadata", field)
+        def meta(field, player=k):
+            return ctl("-p", player, "metadata", field)
 
         if demo:
             title, artist, pos, total, cover = "Emerald Midnight", "zdwm", 94, 228, ""

@@ -168,7 +168,7 @@ class Monitor:
             threading.Thread(target=AutoPower().run, daemon=True).start()
 
     def block(self):
-        b, st, eta, health, w = sample()
+        b, st, eta, _health, _w = sample()
         if b < 0:
             return "8 AC"
         if st in ("Charging", "Full"):

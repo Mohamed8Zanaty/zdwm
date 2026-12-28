@@ -137,7 +137,7 @@ def main():
         refresh = "auto"
         rows, actions = [], []
 
-        def add(label, action):
+        def add(label, action, rows=rows, actions=actions):
             rows.append(label)
             actions.append(action)
 

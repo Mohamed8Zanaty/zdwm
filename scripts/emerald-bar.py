@@ -265,7 +265,7 @@ def status():
         cfg = settings()
         enabled = cfg.get("modules")
 
-        def visible(key):
+        def visible(key, enabled=enabled):
             return enabled is None or key in enabled
 
         if tick % 3 == 0:
