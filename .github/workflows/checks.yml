@@ -1,0 +1,22 @@
+name: Checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install build and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libx11-dev libxft-dev libxi-dev libxrender-dev libxext-dev libxinerama-dev libfontconfig1-dev libfreetype-dev libpango1.0-dev shellcheck desktop-file-utils
+          python -m pip install tomli-w ruff
+      - name: Validate configuration and compile the desktop
+        run: make check build
