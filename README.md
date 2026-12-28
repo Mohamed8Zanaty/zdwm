@@ -1,149 +1,97 @@
-<div align="center">
+![zdwm logo and mountain landscape](assets/banner.svg)
 
-# Zanaty DWM · Emerald Edition
+# zdwm
 
-A keyboard-driven X11 desktop for Void Linux, with a clickable status bar and English and Arabic keyboard layouts.
+[![Checks](https://github.com/Mohamed8Zanaty/zdwm/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/Mohamed8Zanaty/zdwm/actions/workflows/checks.yml)
+[![Void Linux](https://img.shields.io/badge/Void_Linux-X11-478061)](https://voidlinux.org/)
+[![License](https://img.shields.io/badge/license-MIT-286454)](LICENSE)
 
-![Void Linux](https://img.shields.io/badge/Void_Linux-101917?style=flat-square&logo=voidlinux&logoColor=00DFA2)
-![dwm 6.8](https://img.shields.io/badge/dwm-6.8-00DFA2?style=flat-square&labelColor=101917)
-![Session X11](https://img.shields.io/badge/session-X11-90BBAF?style=flat-square&labelColor=101917)
-![runit](https://img.shields.io/badge/init-runit-90BBAF?style=flat-square&labelColor=101917)
+A keyboard-driven X11 desktop for Void Linux. Keep dwm's tiling workflow and adjust the bar, gaps, shortcuts and colors in **zdwm Control Center**. The desktop keeps running when you close the editor.
 
-[Install](#installation) · [Shortcuts](#shortcuts) · [Customize](#customization) · [Recovery](#recovery)
+## Install
 
-<img src="docs/emerald/Emerald-Z.png" width="760" alt="Emerald wallpaper featuring a circuit-board Z on a dark green background">
+Start with a working Void X11 system, Git and Python 3.11 or newer. Run as your desktop user.
 
-</div>
-
-## The desktop
-
-Press **Super + Enter** to launch Alacritty. Open an application with **Super + D**, send its window to another tag with **Super + Shift + 2**, then switch to it with **Super + 2**. The scratchpad gives you a terminal on demand without rearranging the tiled windows.
-
-- **Window management** — smart gaps, tag previews, a floating scratchpad and an Alt + Tab switcher.
-- **Status bar** — click the network, Bluetooth, battery, notifications or music controls to open the corresponding menu.
-- **Daily tools** — Rofi launchers, CopyQ history, Flameshot screenshots and a wallpaper picker.
-- **Laptop controls** — volume and brightness overlays, power profiles and touchpad gestures.
-
-### Theme previews
-
-<table>
-<tr>
-<td width="63%" align="center"><img src="docs/emerald/emerald-sddm-preview.png" alt="Preview of the optional Emerald SDDM login theme"></td>
-<td width="37%" align="center"><img src="docs/emerald/emerald-osd-preview.png" alt="Volume, brightness and muted microphone overlays"></td>
-</tr>
-<tr><td align="center">Optional SDDM theme</td><td align="center">Media overlays</td></tr>
-</table>
-
-The login screen is a theme preview. The desktop installer adds the X11 session entry when missing and leaves the active SDDM theme unchanged.
-
-## Installation
-
-### Quick install · v1.0.0
-
-For a fresh installation on Void Linux, review [the installer](emerald-install.py) first. Run the following command as your desktop user with Git, Python 3 and sudo available.
-
-```bash
-git clone --branch v1.0.0 --single-branch https://github.com/Mohamed8Zanaty/zanaty-dwm.git "$HOME/Projects/zanaty-dwm" && python3 "$HOME/Projects/zanaty-dwm/emerald-install.py" --install
+```sh
+git clone https://github.com/Mohamed8Zanaty/zdwm.git
+cd zdwm
+./install.sh
 ```
 
-This checks out the **v1.0.0** tag in detached HEAD mode. If the destination already contains files, cloning stops before the installer runs. Keep the checkout in place after installation. To review dependencies first, use the steps below.
+Review the XBPS package prompt and accept the optional system session entry if your display manager needs it. Choose **zdwm** at your next login and press **Super+C**. For startx, use `exec "$HOME/.local/bin/zdwm" session` as the final command in your X startup script.
 
-### Step-by-step installation
+Try `./install.sh --dry-run` first to inspect dependencies. Use `--minimal` for the CLI desktop, `--with-control-center` to include the editor or `--full` to offer optional integrations. [Installation, migration and recovery](docs/install.md)
 
-Designed for **Void Linux with Xorg and runit**. The original machine is a Dell G3 3590 with Intel graphics and a GeForce GTX 1650. Keep another working desktop session available during setup.
+![zdwm on X11 with the Appearance editor, Emerald Midnight wallpaper and compact bar](docs/screenshots/desktop.png)
 
-1. Start with Git, Python 3, XBPS, sudo, D-Bus, elogind and an X11-capable display manager. Install **JetBrainsMono Nerd Font** for the tag icons. Check that D-Bus and your display manager are running.
-2. Clone the release into the session directory.
+## Daily use
 
-```bash
-git clone --branch v1.0.0 --single-branch https://github.com/Mohamed8Zanaty/zanaty-dwm.git "$HOME/Projects/zanaty-dwm"
+- Tile, float or maximize a stack in monocle. Set per-workspace layouts and window rules, or leave every new application on the current workspace.
+- Keep workspace 1, the selected workspace and occupied workspaces in view. Rounded numbered indicators hide the remaining empty spaces.
+- Switch between English and Egyptian Arabic with Alt+Shift. The bar uses Pango for mixed-direction titles.
+- Search settings with Ctrl+K. Preview a theme, review the changes and apply them without rebuilding dwm.
+- Save named profiles and restore earlier settings from automatic snapshots. Use native tools for PipeWire, NetworkManager, BlueZ, XBPS and runit status.
+
+| Window layout | Shortcut editor |
+| --- | --- |
+| ![Layout preview and spacing](docs/screenshots/Windows.png) | ![Keyboard controls](docs/screenshots/Keyboard.png) |
+
+## Themes
+
+| Emerald Midnight | Arctic Frost |
+| --- | --- |
+| ![Deep green ridges](docs/screenshots/emerald-midnight.png) | ![Blue alpine peaks](docs/screenshots/arctic-frost.png) |
+| **Amethyst Dream** | **Desert Bloom** |
+| ![Purple hills](docs/screenshots/amethyst-dream.png) | ![Warm light dunes](docs/screenshots/desert-bloom.png) |
+
+Captured in a private Xvfb test session with the real window manager, status process and PySide6 editor. The screenshots use a short module list and enable window titles.
+
+```sh
+zdwm settings Appearance
+zdwm theme list
+zdwm theme apply arctic-frost
+zdwm theme previous
 ```
 
-Keep the checkout at this exact location. If the directory already contains your own setup, back it up and review it before installing. The session runs the scripts and executable directly from this checkout.
+Choose a theme to load its wallpaper, automatic color mode and accent. Change individual overrides after choosing. Applications can retain their own color preferences. [Themes, profiles and configuration](docs/guide.md)
 
-3. Review [the installer](emerald-install.py) and run the checks.
-
-```bash
-cd "$HOME/Projects/zanaty-dwm" && python3 emerald-install.py --check
-```
-
-4. Review missing dependencies. The installer offers available packages through XBPS, builds dwm in a temporary directory and shows the proposed file changes. It calls sudo for package installation and a missing session entry.
-
-```bash
-cd "$HOME/Projects/zanaty-dwm" && python3 emerald-install.py --install
-```
-
-5. Save your work, log out and choose **Zanaty Emerald (dwm)** in the session picker. Verify the terminal, network, sound and screen lock before relying on the new session.
-
-The installer leaves service activation, bootloader settings, Plymouth, graphics drivers and browser profiles to the user. Optional programs such as Firefox, Dolphin and VSCodium need to be installed separately.
-
-## Shortcuts
-
-**Super** is usually the Windows key. Press **Super + F1** to search the configured shortcuts. See [config.h](dwm/config.h) for the complete bindings.
+## Default keys
 
 | Keys | Action |
 | --- | --- |
-| Super + Enter | Launch Alacritty |
-| Super + D / Super + R | Browse applications / run a command |
-| Super + A | Quick settings |
-| Super + S | Toggle the scratchpad |
-| Super + E / W / V | Dolphin / Firefox / VSCodium |
-| Super + Shift + V | Clipboard history |
-| Super + N / Super + Shift + B | Network / Bluetooth |
-| Super + Shift + N | Notification center |
-| Super + P | Display settings |
-| Super + Shift + W | Wallpaper picker |
-| Print / Super + Shift + S | Select a screenshot region |
-| Super + Shift + L | Lock the session |
-| Super + X | Power menu |
-| Alt + Shift | Switch between US and Egyptian Arabic layouts |
+| Super+C · Super+F1 | Control Center · Shortcut editor |
+| Super+Enter · Super+D · Super+R | Terminal · Applications · Run |
+| Super+J / K · Super+H / L | Focus next / previous · Adjust master width |
+| Super+T / F / M | Tile / Floating / Monocle |
+| Super+Shift+Space · Super+Ctrl+F | Float one window · Fullscreen |
+| Super+1–9 · Super+Shift+1–9 | View a workspace · Move a window |
+| Super+N · Super+Shift+N | Wi-Fi · Notification history |
+| Super+Ctrl+N · Super+Alt+N | Satr capture · Satr notebook, when installed |
+| Super+B · Super+A · Super+X | Toggle bar · Quick settings · Power menu |
+| Super+Shift+L · Super+Q | Lock · Close focused window |
 
-### Windows and tags
+Run `zdwm shortcuts --list` for the current bindings including local changes.
 
-| Keys | Action |
-| --- | --- |
-| Super + 1–9 | View a tag |
-| Super + Shift + 1–9 | Move the focused window to a tag |
-| Super + Tab | Return to the previous tag selection |
-| Alt + Tab | Open the window switcher |
-| Super + J / K | Focus the next / previous window |
-| Super + H / L | Shrink / expand the master area |
-| Super + Shift + Enter | Promote a tiled window to master |
-| Super + Shift + Space | Toggle floating |
-| Super + B | Toggle the status bar |
-| Super + Q | Close the focused window |
-| Super + Shift + Q | End the dwm session |
+## Manage the installation
 
-## Customization
-
-| File | What to adjust |
-| --- | --- |
-| [dwm/config.h](dwm/config.h) | Keys, fonts, colors, rules and tags |
-| [scripts/start-dwm.sh](scripts/start-dwm.sh) | Session startup, keyboard layouts and touchpad |
-| [scripts/emerald-bar.py](scripts/emerald-bar.py) | Status blocks and click actions |
-| [config/rofi/emerald.rasi](config/rofi/emerald.rasi) | Menu layout and colors |
-| [config/alacritty/alacritty.toml](config/alacritty/alacritty.toml) | Terminal appearance |
-| [config/picom/picom.conf](config/picom/picom.conf) | Compositing, opacity and transitions |
-
-After editing dwm source or headers, rerun the installer to rebuild. Log back in to load the new binary.
-
-### Laptop checklist
-
-- Check your touchpad name with `xinput list`. The startup script and gesture support may reference a Dell-specific device.
-- Compare `ls /sys/class/backlight` and `ls /sys/class/power_supply` with the names used by the media and battery scripts.
-- Test `wpctl status` and `powerprofilesctl list` before enabling automatic profile switching.
-- Test the manual lock first. Lid locking and system suspend are separate behaviors. Verify both on your hardware before transporting a closed laptop.
-
-## Recovery
-
-From another working session, restore the files saved by the most recent installer snapshot.
-
-```bash
-cd "$HOME/Projects/zanaty-dwm" && python3 emerald-install.py --restore
+```sh
+zdwm doctor
+zdwm backup
+zdwm update
 ```
 
-The installer checks for changes before restoring files. Installed packages remain on the system. Keep your own backup of personal configuration and any edits outside the installer.
+The installer keeps preferences in `~/.config/zdwm/config.toml` and builds under `~/.local/share/zdwm/releases` by default. A new binary takes effect at the next login. Use `zdwm restore` for settings or `./install.sh --rollback` for the previous build. Remove the installed links and verified builds from another session with `./uninstall.sh`. [Troubleshooting and removal](docs/install.md#troubleshooting)
 
-## Credits
+## Source
 
-Built on [dwm](https://dwm.suckless.org/) by the suckless community. The original [dwm license and copyright notices](dwm/LICENSE) are preserved. See each bundled component for its applicable terms.
+| Path | Purpose |
+| --- | --- |
+| [dwm](dwm/) | C window manager, bar and X11 event handling |
+| [zdwm](zdwm/) · [bin](bin/) | Preferences, editor, CLI, installer and session |
+| [themes](themes/) · [wallpapers](wallpapers/) | Semantic palettes and original SVG landscapes |
+| [scripts](scripts/) · [config](config/) | Hardware helpers, templates and v1 compatibility |
+| [tests](tests/) | Configuration, installation and nested X11 checks |
+
+Read the [architecture](docs/architecture.md), [audit](docs/audit.md), [changelog](CHANGELOG.md) and [contributing guide](CONTRIBUTING.md). See [security reporting](SECURITY.md) for sensitive issues.
+
+Built on [dwm](https://dwm.suckless.org/) by the suckless community. Rofi supplies the menus, with [dmenu](https://tools.suckless.org/dmenu/) as a launcher fallback. Both are external programs. Original zdwm contributions use the [MIT license](LICENSE). The [upstream dwm notices](dwm/LICENSE) are preserved.
