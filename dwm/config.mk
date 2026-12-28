@@ -36,9 +36,18 @@ LDFLAGS  = ${LIBS}
 #LDFLAGS = ${LIBS}
 
 # compiler and linker
-CC = cc
+CC ?= cc
 
 LIBS += -lXi -lm
 
 # Emerald workspace previews
 LIBS += -lXrender -lXext
+
+# Bidi and contextual shaping for Arabic titles and network names.
+INCS += $(shell pkg-config --cflags pangoxft)
+LIBS += $(shell pkg-config --libs pangoxft)
+
+ifeq ($(SANITIZE),1)
+CFLAGS += -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer
+LDFLAGS += -fsanitize=address,undefined
+endif

@@ -5,7 +5,11 @@
 #include <X11/Xlib.h>
 #include <X11/Xft/Xft.h>
 
+#include <pango/pangoxft.h>
+#include <pango/pangofc-fontmap.h>
 #include "drw.h"
+#undef MIN
+#undef MAX
 #include "util.h"
 
 #define UTF_INVALID 0xFFFD
@@ -244,6 +248,42 @@ drw_rect(Drw *drw, int x, int y, unsigned int w, unsigned int h, int filled, int
 		XDrawRectangle(drw->dpy, drw->drawable, drw->gc, x, y, w - 1, h - 1);
 }
 
+/* Xft alone draws characters independently. Use Pango for RTL and mixed runs. */
+static int
+shaped(Drw *drw, int x, int y, unsigned int w, unsigned int h,
+       unsigned int pad, const char *text, int invert, int render)
+{
+	PangoFontMap *map = pango_xft_get_font_map(drw->dpy, drw->screen);
+	PangoContext *context = pango_font_map_create_context(map);
+	PangoLayout *layout = pango_layout_new(context);
+	PangoFontDescription *desc = pango_fc_font_description_from_pattern(drw->fonts->xfont->pattern, TRUE);
+	int width, height;
+	pango_layout_set_font_description(layout, desc);
+	pango_layout_set_single_paragraph_mode(layout, TRUE);
+	pango_layout_set_text(layout, text, -1);
+	if (render) {
+		pango_layout_set_width(layout, (int)(w > pad ? w-pad : 0) * PANGO_SCALE);
+		pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
+	}
+	pango_layout_get_pixel_size(layout, &width, &height);
+	if (render) {
+		XftDraw *draw = XftDrawCreate(drw->dpy, drw->drawable,
+			DefaultVisual(drw->dpy, drw->screen), DefaultColormap(drw->dpy, drw->screen));
+		XSetForeground(drw->dpy, drw->gc, drw->scheme[invert ? ColFg : ColBg].pixel);
+		XFillRectangle(drw->dpy, drw->drawable, drw->gc, x, y, w, h);
+		if (draw) {
+			XftDrawSetClipRectangles(draw, 0, 0, (XRectangle[]){{x,y,w,h}}, 1);
+			pango_xft_render_layout(draw, &drw->scheme[invert ? ColBg : ColFg],
+				layout, (x+pad)*PANGO_SCALE, (y+((int)h-height)/2)*PANGO_SCALE);
+			XftDrawDestroy(draw);
+		}
+	}
+	pango_font_description_free(desc);
+	g_object_unref(layout);
+	g_object_unref(context);
+	return render ? x+w : (unsigned int)width;
+}
+
 int
 drw_text(Drw *drw, int x, int y, unsigned int w, unsigned int h, unsigned int lpad, const char *text, int invert)
 {
@@ -265,6 +305,10 @@ drw_text(Drw *drw, int x, int y, unsigned int w, unsigned int h, unsigned int lp
 
 	if (!drw || (render && (!drw->scheme || !w)) || !text || !drw->fonts)
 		return 0;
+
+	for (const unsigned char *p = (const unsigned char *)text; *p; p++)
+		if ((*p >= 0xd6 && *p <= 0xdb) || *p == 0xfb)
+			return shaped(drw, x, y, w, h, lpad, text, invert, render);
 
 	if (!render) {
 		w = invert ? invert : ~invert;

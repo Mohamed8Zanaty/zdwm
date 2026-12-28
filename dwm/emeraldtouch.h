@@ -14,7 +14,7 @@ static int em_grab(void) {
     if (!dev) return 0;
     for(i=0;i<n;i++)
         if(dev[i].use==XISlavePointer && dev[i].enabled &&
-           !strcmp(dev[i].name,"DELL0949:00 04F3:30CB Touchpad")) {
+           prefs.touch && strstr(dev[i].name,"Touchpad")) {
             em_source=dev[i].deviceid;
             master=dev[i].attachment;
         }
@@ -59,7 +59,7 @@ static void em_dispatch(int fingers,int dir) {
         sym=ops[dir];
         if(dir<2) mod|=ShiftMask;
     }
-    for(i=0;i<LENGTH(keys);i++)
+    for(i=0;i<nkeys;i++)
         if(keys[i].keysym==sym && keys[i].mod==mod && keys[i].func){
             keys[i].func(&keys[i].arg);
             return;

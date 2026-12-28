@@ -84,16 +84,16 @@ static void epshow(Monitor *m,int i,int left) {
     y=m->topbar ? m->by+bh+6 : m->by-EpH-6;
     bg=XCreatePixmap(dpy,root,EpW,EpH,DefaultDepth(dpy,DefaultScreen(dpy)));
     gc=XCreateGC(dpy,bg,0,NULL);
-    XSetForeground(dpy,gc,0x080d0c);
+    XSetForeground(dpy,gc,scheme[0][ColBg].pixel);
     XFillRectangle(dpy,bg,gc,0,0,EpW,EpH);
     if(sig && sig==m->epsig[i] && m->epcache[i])
         XCopyArea(dpy,m->epcache[i],bg,gc,0,0,EpW,EpH,0,0);
     else {
         snprintf(msg,sizeof msg,"Workspace %d   /   %s",i+1,sig?"Visit to preview":"Empty");
-        XSetForeground(dpy,gc,0xd4e5df);
+        XSetForeground(dpy,gc,scheme[0][ColFg].pixel);
         XDrawString(dpy,bg,gc,EpW/2-3*(int)strlen(msg),EpH/2+4,msg,(int)strlen(msg));
     }
-    XSetForeground(dpy,gc,0x00dfa2);
+    XSetForeground(dpy,gc,scheme[2][ColFg].pixel);
     for(a=0;a<EpH;a++) {
         int r=MIN(a,EpH-1-a),cut=epinset(r);
         int edge=r<2 ? EpW/2 : 2+epinset(r-2);
@@ -112,13 +112,14 @@ static void epshow(Monitor *m,int i,int left) {
     XFreePixmap(dpy,bg);
     XMapRaised(dpy,epwin);XFlush(dpy);
 }
-static int ephit(int x,int *left) {
+static int ephit(Monitor *m, int x, int *left) {
     unsigned int i;
     int w;
     *left=0;
-    if(x<0)return -1;
+    if(!prefs.previews || x<0)return -1;
     for(i=0;i<LENGTH(tags);i++){
-        w=(int)TEXTW(tags[i]);
+        if (!emeraldvisible(m, i)) continue;
+        w=(int)EMERALD_NUMBER_WIDTH(i);
         if(x<*left+w)return (int)i;
         *left+=w;
     }
@@ -137,7 +138,7 @@ static void eptimeout(void) {
     epdue=0;
     for(m=mons;m;m=m->next)if(m->barwin==epbar)break;
     if(m && XQueryPointer(dpy,epbar,&r,&ch,&rx,&ry,&x,&y,&state)
-       && y>=0 && y<bh && ephit(x,&left)==epindex)
+       && y>=0 && y<bh && ephit(m, x, &left)==epindex)
         epshow(m,epindex,epleft);
     else ephide();
 }
@@ -155,7 +156,7 @@ static int epnext(Display *display,XEvent *ev) {
     if(ev->type==MotionNotify || ev->type==EnterNotify){
         for(m=mons;m;m=m->next)if(m->barwin==ev->xany.window)break;
         x=ev->type==MotionNotify ? ev->xmotion.x : ev->xcrossing.x;
-        idx=m ? ephit(x,&left) : -1;
+        idx=m ? ephit(m, x, &left) : -1;
         if(idx<0) {if(epbar)ephide();}
         else if(epbar!=m->barwin || idx!=epindex){
             ephide();epbar=m->barwin;epindex=idx;epleft=left;epdue=epclock()+EpDelay;

@@ -78,13 +78,14 @@ typedef struct {
 	unsigned int mask;
 	unsigned int button;
 	void (*func)(const Arg *arg);
-	const Arg arg;
+	Arg arg;
 } Button;
 
 typedef struct Monitor Monitor;
 typedef struct Client Client;
 struct Client {
 	int emeraldpad;
+	const void *satrcmd;
 	char name[256];
 	float mina, maxa;
 	int x, y, w, h;
@@ -103,7 +104,7 @@ typedef struct {
 	unsigned int mod;
 	KeySym keysym;
 	void (*func)(const Arg *);
-	const Arg arg;
+	Arg arg;
 } Key;
 
 typedef struct {
@@ -189,7 +190,7 @@ static void movemouse(const Arg *arg);
 static Client *nexttiled(Client *c);
 static void pop(Client *c);
 static void propertynotify(XEvent *e);
-static void quit(const Arg *arg);
+
 static Monitor *recttomon(int x, int y, int w, int h);
 static void resize(Client *c, int x, int y, int w, int h, int interact);
 static void resizeclient(Client *c, int x, int y, int w, int h);
@@ -273,7 +274,26 @@ static Window root, wmcheckwin;
 /* configuration, allows nested code to access above variables */
 static void emeraldtoggle(const Arg *);
 static void emeraldswitch(const Arg *);
+static void satrlaunch(const Arg *arg);
+static void togglefull(const Arg *);
 #include "config.h"
+#include "runtime.h"
+
+#define EMERALD_NUMBER_WIDTH(i) MAX(42, (int)TEXTW(tags[i]))
+
+static int
+emeraldvisible(Monitor *m, unsigned int i)
+{
+    unsigned int bit = 1U << i;
+    Client *c;
+    if (!prefs.hide || (prefs.pinned & bit) || (m->tagset[m->seltags] & bit))
+        return 1;
+    for (c = m->clients; c; c = c->next)
+        if (c->tags & bit)
+            return 1;
+    return 0;
+}
+
 #include "emeraldpreview.h"
 #include "emeraldtouch.h"
 /* Emerald window picker. Only a numeric selection is returned to dwm. */
@@ -324,7 +344,7 @@ emeraldswitch(const Arg *unused)
     if (fd[0]!=STDIN_FILENO) close(fd[0]);
     if (fcntl(fd[1],F_SETFD,FD_CLOEXEC)<0) _exit(1);
     in=popen("exec rofi -dmenu -i -no-custom -no-markup-rows -format i "
-        "-p '  Windows' -theme \"$HOME/Projects/zanaty-dwm/config/rofi/emerald.rasi\" "
+        "-p '  Windows' -theme \"$ZDWM_GEN/launcher.rasi\" "
         "-theme-str 'listview { columns: 1; lines: 8; fixed-height: false; }' "
         "-kb-row-down 'Down,Alt+Tab' -kb-row-up 'Up,Alt+ISO_Left_Tab'","r");
     if (!in) _exit(1);
@@ -380,11 +400,49 @@ emeraldgeometry(Client *c, int initial)
 }
 
 static void
+satrcenter(Client *c)
+{
+    Monitor *m = c->mon;
+    c->x = m->wx + MAX(0, (m->ww - WIDTH(c)) / 2);
+    c->y = m->wy + MAX(0, (m->wh - HEIGHT(c)) / 2);
+}
+
+static void
+satrlaunch(const Arg *arg)
+{
+    Monitor *m;
+    Client *c;
+
+    /* Reuse the window on the current tag without switching the user's view. */
+    for (m = mons; m; m = m->next)
+        for (c = m->clients; c; c = c->next) {
+            if (c->satrcmd != arg->v)
+                continue;
+            if (m != selmon)
+                sendmon(c, selmon);
+            if (!ISVISIBLE(c))
+                c->tags = selmon->tagset[selmon->seltags];
+            if (arg->v == satrquick && c->isfloating)
+                satrcenter(c);
+            focus(c);
+            arrange(selmon);
+            return;
+        }
+    spawn(arg);
+}
+
+static void
 emeraldidentify(Client *c)
 {
     XClassHint h = {0};
     if (!XGetClassHint(dpy, c->win, &h))
         return;
+    if (h.res_class && !strcmp(h.res_class, "satr-quick")) {
+        c->satrcmd = satrquick;
+        if (c->isfloating)
+            satrcenter(c);
+    } else if (h.res_class && !strcmp(h.res_class, "satr") && !strcmp(c->name, "Satr"))
+        c->satrcmd = satrgui;
     if (h.res_class && !strcmp(h.res_class, "ZanatyScratch") &&
         h.res_name && !strcmp(h.res_name, "zanaty-scratch")) {
         c->emeraldpad = 1;
@@ -403,7 +461,7 @@ emeraldtoggle(const Arg *unused)
     time_t now;
     static const char *const command[] = {
         "/bin/sh", "-c",
-        "exec alacritty --config-file \"$HOME/Projects/zanaty-dwm/config/alacritty/alacritty.toml\" "
+        "exec alacritty --config-file \"$ZDWM_GEN/alacritty.toml\" "
         "--class ZanatyScratch,zanaty-scratch --title 'Emerald Scratchpad' "
         "-o window.dynamic_title=false -o font.size=12.0", NULL
     };
@@ -447,14 +505,14 @@ applyrules(Client *c)
 	XClassHint ch = { NULL, NULL };
 
 	/* rule matching */
-	c->isfloating = 0;
+	c->isfloating = prefs.floating;
 	c->tags = 0;
 	XGetClassHint(dpy, c->win, &ch);
 	class    = ch.res_class ? ch.res_class : broken;
 	instance = ch.res_name  ? ch.res_name  : broken;
 
-	for (i = 0; i < LENGTH(rules); i++) {
-		r = &rules[i];
+	for (i = 0; i < prefs.nrules; i++) {
+		r = &prefs.rules[i];
 		if ((!r->title || strstr(c->name, r->title))
 		&& (!r->class || strstr(class, r->class))
 		&& (!r->instance || strstr(instance, r->instance)))
@@ -598,12 +656,12 @@ buttonpress(XEvent *e)
 	if (ev->window == selmon->barwin) {
 		i = x = 0;
 		do
-			x += TEXTW(tags[i]);
+			x += (emeraldvisible(selmon, i) ? EMERALD_NUMBER_WIDTH(i) : 0);
 		while (ev->x >= x && ++i < LENGTH(tags));
 		if (i < LENGTH(tags)) {
 			click = ClkTagBar;
 			arg.ui = 1 << i;
-		} else if (ev->x < x + TEXTW(selmon->ltsymbol))
+		} else if (prefs.symbol && ev->x < x + TEXTW(selmon->ltsymbol))
 			click = ClkLtSymbol;
 		else if (ev->x >= emstart) {
             if (ev->button != Button2 && !CLEANMASK(ev->state)) {
@@ -812,13 +870,13 @@ createmon(void)
 
 	m = ecalloc(1, sizeof(Monitor));
 	m->tagset[0] = m->tagset[1] = 1;
-	m->mfact = mfact;
-	m->nmaster = nmaster;
-	m->showbar = showbar;
-	m->topbar = topbar;
-	m->lt[0] = &layouts[0];
+	m->mfact = prefs.master / 100.0f;
+	m->nmaster = prefs.masters;
+	m->showbar = prefs.bar;
+	m->topbar = prefs.top;
+	m->lt[0] = initiallayout(m);
 	m->lt[1] = &layouts[1 % LENGTH(layouts)];
-	strncpy(m->ltsymbol, layouts[0].symbol, sizeof m->ltsymbol);
+	strncpy(m->ltsymbol, m->lt[0]->symbol, sizeof m->ltsymbol);
 	return m;
 }
 
@@ -870,6 +928,69 @@ dirtomon(int dir)
 	return m;
 }
 
+/* Emerald inset tag v2 */
+static void
+eminsettag(int x, int w, unsigned int i, int active, int occupied, int urgent)
+{
+    Clr *mint=scheme[2], *alarm=scheme[3];
+    /* Outside coverage at the top left of an eight pixel radius. */
+    static const char *mask[] = {"00000123","00013","002","01","03","1","2","3"};
+    int k, r, j, n, cx=x+w/2, t=3, bottom=bh-7;
+    int half=MIN(21,(w-6)/2), l=cx-half, right=cx+half-1;
+    const FcChar8 *glyph=(const FcChar8 *)tags[i];
+    int len=(int)strlen(tags[i]);
+    XGlyphInfo ink;
+    XftDraw *canvas;
+    Clr *fg;
+    XPoint points[128];
+    if (prefs.indicator == 2) half=MIN(15,half);
+    l=cx-half; right=cx+half-1;
+    drw_setscheme(drw,scheme[SchemeNorm]);
+    if (bh<25) {
+        t=1; bottom=bh-5;
+    }
+    drw_rect(drw,x,0,w,bh,1,1);
+    if (active && prefs.indicator != 1) {
+        drw_setscheme(drw,mint);
+        drw_rect(drw,l,t,2*half,bottom-t+1,1,1);
+        for (k=0;k<4;k++) {
+            n=0;
+            for (r=0;r<8 && 2*r<bottom-t+1;r++)
+                for (j=0;mask[r][j];j++) {
+                    if (mask[r][j]!='0'+k) continue;
+                    points[n++]=(XPoint){l+j,t+r};
+                    points[n++]=(XPoint){right-j,t+r};
+                    points[n++]=(XPoint){l+j,bottom-r};
+                    points[n++]=(XPoint){right-j,bottom-r};
+                }
+            XSetForeground(dpy,drw->gc,k?scheme[3+k][ColFg].pixel:scheme[SchemeNorm][ColBg].pixel);
+            XDrawPoints(dpy,drw->drawable,drw->gc,points,n,CoordModeOrigin);
+        }
+        XSetForeground(dpy,drw->gc,urgent?alarm[ColFg].pixel:mint[ColFg].pixel);
+        XFillRectangle(dpy,drw->drawable,drw->gc,cx-6,bh-4,12,2);
+
+    } else if (active) {
+        XSetForeground(dpy,drw->gc,mint[ColFg].pixel);
+        XFillRectangle(dpy,drw->drawable,drw->gc,cx-10,bh-4,20,2);
+    } else if (occupied || urgent) {
+        XSetForeground(dpy,drw->gc,urgent?alarm[ColFg].pixel:scheme[7][ColFg].pixel);
+        XFillArc(dpy,drw->drawable,drw->gc,cx-2,bh-6,4,4,0,360*64);
+    }
+    /* Use ink bounds, independent of padding and the glyph's advance. */
+    while (len && *glyph==' ') { glyph++; len--; }
+    while (len && glyph[len-1]==' ') len--;
+    fg=urgent ? &alarm[ColFg] : active ? &mint[ColFg] : &scheme[SchemeNorm][ColFg];
+    XftTextExtentsUtf8(dpy,drw->fonts->xfont,glyph,len,&ink);
+    canvas=XftDrawCreate(dpy,drw->drawable,DefaultVisual(dpy,screen),DefaultColormap(dpy,screen));
+    if (canvas) {
+        XftDrawSetClipRectangles(canvas,0,0,(XRectangle[]){{x,0,w,bh-6}},1);
+        XftDrawStringUtf8(canvas,fg,drw->fonts->xfont,
+            cx-(ink.width+1)/2+ink.x,t+(bottom-t+1-(int)ink.height)/2+ink.y,glyph,len);
+        XftDrawDestroy(canvas);
+    }
+    drw_setscheme(drw,scheme[SchemeNorm]);
+}
+
 void
 drawbar(Monitor *m)
 {
@@ -891,25 +1012,25 @@ drawbar(Monitor *m)
 	}
 	x = 0;
 	for (i = 0; i < LENGTH(tags); i++) {
-		w = TEXTW(tags[i]);
-		drw_setscheme(drw, scheme[m->tagset[m->seltags] & 1 << i ? SchemeSel : SchemeNorm]);
-		drw_text(drw, x, 0, w, bh, lrpad / 2, tags[i], urg & 1 << i);
-		if (occ & 1 << i)
-			drw_rect(drw, x + boxs, boxs, boxw, boxw,
-				m == selmon && selmon->sel && selmon->sel->tags & 1 << i,
-				urg & 1 << i);
-		x += w;
+		if (!emeraldvisible(m, i)) continue;
+		w = EMERALD_NUMBER_WIDTH(i);
+        eminsettag(x, w, i, m->tagset[m->seltags] & (1U << i),
+                   occ & (1U << i), urg & (1U << i));
+        x += w;
 	}
 	w = TEXTW(m->ltsymbol);
 	drw_setscheme(drw, scheme[SchemeNorm]);
-	x = drw_text(drw, x, 0, w, bh, lrpad / 2, m->ltsymbol, 0);
-    if (m == selmon)
-        tw = emdraw(m, x);
+	if (prefs.symbol) x = drw_text(drw, x, 0, w, bh, lrpad / 2, m->ltsymbol, 0);
+	if (m == selmon)
+		tw = emdraw(m, x);
 
 	if ((w = m->ww - tw - x) > bh) {
 		if (m->sel) {
 			drw_setscheme(drw, scheme[SchemeNorm]);
-            drw_rect(drw, x, 0, w, bh, 1, 1);
+            if (prefs.title)
+                drw_text(drw, x, 0, w, bh, lrpad, m->sel->name, 0);
+            else
+                drw_rect(drw, x, 0, w, bh, 1, 1);
 			if (m->sel->isfloating)
 				drw_rect(drw, x + boxs, boxs, boxw, boxw, m->sel->isfixed, 0);
 		} else {
@@ -936,6 +1057,7 @@ enternotify(XEvent *e)
 	Monitor *m;
 	XCrossingEvent *ev = &e->xcrossing;
 
+	if (!prefs.follow) return;
 	if ((ev->mode != NotifyNormal || ev->detail == NotifyInferior) && ev->window != root)
 		return;
 	c = wintoclient(ev->window);
@@ -1012,7 +1134,7 @@ focusstack(const Arg *arg)
 {
 	Client *c = NULL, *i;
 
-	if (!selmon->sel || (selmon->sel->isfullscreen && lockfullscreen))
+	if (!selmon->sel || (selmon->sel->isfullscreen && prefs.fullscreen))
 		return;
 	if (arg->i > 0) {
 		for (c = selmon->sel->next; c && !ISVISIBLE(c); c = c->next);
@@ -1138,9 +1260,9 @@ grabkeys(void)
 		if (!syms)
 			return;
 		for (k = start; k <= end; k++)
-			for (i = 0; i < LENGTH(keys); i++)
+			for (i = 0; i < nkeys; i++)
 				/* skip modifier codes, we do that ourselves */
-				if (keys[i].keysym == syms[(k - start) * skip])
+				if (keys[i].keysym && keys[i].keysym == syms[(k - start) * skip])
 					for (j = 0; j < LENGTH(modifiers); j++)
 						XGrabKey(dpy, k,
 							 keys[i].mod | modifiers[j],
@@ -1178,7 +1300,7 @@ keypress(XEvent *e)
 
 	ev = &e->xkey;
 	keysym = XKeycodeToKeysym(dpy, (KeyCode)ev->keycode, 0);
-	for (i = 0; i < LENGTH(keys); i++)
+	for (i = 0; i < nkeys; i++)
 		if (keysym == keys[i].keysym
 		&& CLEANMASK(keys[i].mod) == CLEANMASK(ev->state)
 		&& keys[i].func)
@@ -1232,7 +1354,7 @@ manage(Window w, XWindowAttributes *wa)
 		c->y = c->mon->wy + c->mon->wh - HEIGHT(c);
 	c->x = MAX(c->x, c->mon->wx);
 	c->y = MAX(c->y, c->mon->wy);
-	c->bw = borderpx;
+	c->bw = prefs.border;
 
 	wc.border_width = c->bw;
 	XConfigureWindow(dpy, w, CWBorderWidth, &wc);
@@ -1251,6 +1373,8 @@ manage(Window w, XWindowAttributes *wa)
 	attachstack(c);
 	XChangeProperty(dpy, root, netatom[NetClientList], XA_WINDOW, 32, PropModeAppend,
 		(unsigned char *) &(c->win), 1);
+	if (prefs.center && c->isfloating && !c->isfullscreen)
+		satrcenter(c);
 	emeraldidentify(c);
 	XMoveResizeWindow(dpy, c->win, c->x + 2 * sw, c->y, c->w, c->h); /* some windows require this */
 	setclientstate(c, NormalState);
@@ -1306,7 +1430,7 @@ motionnotify(XEvent *e)
 	Monitor *m;
 	XMotionEvent *ev = &e->xmotion;
 
-	if (ev->window != root)
+	if (!prefs.follow || ev->window != root)
 		return;
 	if ((m = recttomon(ev->x_root, ev->y_root, 1, 1)) != mon && mon) {
 		unfocus(selmon->sel, 1);
@@ -1352,16 +1476,16 @@ movemouse(const Arg *arg)
 
 			nx = ocx + (ev.xmotion.x - x);
 			ny = ocy + (ev.xmotion.y - y);
-			if (abs(selmon->wx - nx) < snap)
+			if (abs(selmon->wx - nx) < prefs.snap)
 				nx = selmon->wx;
-			else if (abs((selmon->wx + selmon->ww) - (nx + WIDTH(c))) < snap)
+			else if (abs((selmon->wx + selmon->ww) - (nx + WIDTH(c))) < prefs.snap)
 				nx = selmon->wx + selmon->ww - WIDTH(c);
-			if (abs(selmon->wy - ny) < snap)
+			if (abs(selmon->wy - ny) < prefs.snap)
 				ny = selmon->wy;
-			else if (abs((selmon->wy + selmon->wh) - (ny + HEIGHT(c))) < snap)
+			else if (abs((selmon->wy + selmon->wh) - (ny + HEIGHT(c))) < prefs.snap)
 				ny = selmon->wy + selmon->wh - HEIGHT(c);
 			if (!c->isfloating && selmon->lt[selmon->sellt]->arrange
-			&& (abs(nx - c->x) > snap || abs(ny - c->y) > snap))
+			&& (abs(nx - c->x) > prefs.snap || abs(ny - c->y) > prefs.snap))
 				togglefloating(NULL);
 			if (!selmon->lt[selmon->sellt]->arrange || c->isfloating)
 				resize(c, nx, ny, c->w, c->h, 1);
@@ -1399,7 +1523,11 @@ propertynotify(XEvent *e)
 	Window trans;
 	XPropertyEvent *ev = &e->xproperty;
 
-	if ((ev->window == root) && (ev->atom == XA_WM_NAME))
+	if (ev->window == root && ev->atom == reloadatom && ev->state == PropertyNewValue) {
+        reloadprefs();
+        return;
+    }
+    if ((ev->window == root) && (ev->atom == XA_WM_NAME))
 		updatestatus();
 	else if (ev->state == PropertyDelete)
 		return; /* ignore */
@@ -1429,11 +1557,6 @@ propertynotify(XEvent *e)
 	}
 }
 
-void
-quit(const Arg *arg)
-{
-	running = 0;
-}
 
 Monitor *
 recttomon(int x, int y, int w, int h)
@@ -1510,7 +1633,7 @@ resizemouse(const Arg *arg)
 			&& c->mon->wy + nh >= selmon->wy && c->mon->wy + nh <= selmon->wy + selmon->wh)
 			{
 				if (!c->isfloating && selmon->lt[selmon->sellt]->arrange
-				&& (abs(nw - c->w) > snap || abs(nh - c->h) > snap))
+				&& (abs(nw - c->w) > prefs.snap || abs(nh - c->h) > prefs.snap))
 					togglefloating(NULL);
 			}
 			if (!selmon->lt[selmon->sellt]->arrange || c->isfloating)
@@ -1733,10 +1856,11 @@ setup(void)
 	sh = DisplayHeight(dpy, screen);
 	root = RootWindow(dpy, screen);
 	drw = drw_create(dpy, screen, root, sw, sh);
+	if (!readprefs()) die("zdwm: could not initialize settings");
 	if (!drw_fontset_create(drw, fonts, LENGTH(fonts)))
 		die("no fonts could be loaded.");
 	lrpad = drw->fonts->h;
-	bh = drw->fonts->h + 10;
+	bh = MAX((int)drw->fonts->h + 6, prefs.height);
 	updategeom();
 	/* init atoms */
 	utf8string = XInternAtom(dpy, "UTF8_STRING", False);
@@ -1785,6 +1909,7 @@ setup(void)
 	XSelectInput(dpy, root, wa.event_mask);
 	grabkeys();
 	focus(NULL);
+	ackprefs();
 }
 
 void
@@ -1823,8 +1948,6 @@ spawn(const Arg *arg)
 {
 	struct sigaction sa;
 
-	if (arg->v == dmenucmd)
-		dmenumon[0] = '0' + selmon->num;
 	if (fork() == 0) {
 		if (dpy)
 			close(ConnectionNumber(dpy));
@@ -1861,31 +1984,33 @@ tagmon(const Arg *arg)
 void
 tile(Monitor *m)
 {
-	unsigned int i, n, h, mw, my, ty;
-	Client *c;
-    int gap;
+    Client *c;
+    int n=0, i, masters, outer, gap, total, split, width, x, y, end, row, count;
+    for (c=nexttiled(m->clients); c; c=nexttiled(c->next)) n++;
+    if (!n) return;
+    masters=MIN(n,m->nmaster);
+    outer=prefs.padding+((prefs.smart && n==1) ? 0 : prefs.outer);
+    outer=MIN(outer,MIN(m->ww,m->wh)/4);
+    total=m->ww-2*outer;
+    gap=MIN(prefs.inner,(m->wh-2*outer)/(2*n));
+    split=masters && masters<n ? (total-gap)*m->mfact : total;
+    for (i=0,c=nexttiled(m->clients); c; c=nexttiled(c->next),i++) {
+        int stack=masters && i>=masters;
+        count=stack || !masters ? n-masters : masters;
+        row=stack ? i-masters : i;
+        x=stack ? split+gap : 0;
+        width=stack ? total-x : split;
+        y=(m->wh-2*outer+gap)*row/count;
+        end=(m->wh-2*outer+gap)*(row+1)/count-gap;
+        resize(c,m->wx+outer+x,m->wy+outer+y,MAX(1,width-2*c->bw),MAX(1,end-y-2*c->bw),0);
+    }
+}
 
-	for (n = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), n++);
-	if (n == 0)
-		return;
-
-    gap = n == 1 ? 0 : 10;
-	if (n > m->nmaster)
-		mw = m->nmaster ? (m->ww - gap) * m->mfact : 0;
-	else
-		mw = (m->ww - gap);
-	for (i = my = ty = 0, c = nexttiled(m->clients); c; c = nexttiled(c->next), i++)
-		if (i < m->nmaster) {
-			h = ((m->wh - gap) - my) / (MIN(n, m->nmaster) - i);
-			resize(c, m->wx + gap, m->wy + gap + my, mw - gap - (2*c->bw), h - gap - (2*c->bw), 0);
-			if (my + HEIGHT(c) < (m->wh - gap))
-				my += HEIGHT(c) + gap;
-		} else {
-			h = ((m->wh - gap) - ty) / (n - i);
-			resize(c, m->wx + gap + mw, m->wy + gap + ty, (m->ww - gap) - mw - gap - (2*c->bw), h - gap - (2*c->bw), 0);
-			if (ty + HEIGHT(c) < (m->wh - gap))
-				ty += HEIGHT(c) + gap;
-		}
+void
+togglefull(const Arg *unused)
+{
+    (void)unused;
+    if (selmon->sel) setfullscreen(selmon->sel,!selmon->sel->isfullscreen);
 }
 
 void
@@ -2236,7 +2361,9 @@ view(const Arg *arg)
 	epcapture(selmon);
 	selmon->seltags ^= 1; /* toggle sel tagset */
 	if (arg->ui & TAGMASK)
-		selmon->tagset[selmon->seltags] = arg->ui & TAGMASK;
+        selmon->tagset[selmon->seltags] = arg->ui & TAGMASK;
+	if (prefs.pertag)
+		selmon->lt[selmon->sellt] = initiallayout(selmon);
 	focus(NULL);
 	arrange(selmon);
 }

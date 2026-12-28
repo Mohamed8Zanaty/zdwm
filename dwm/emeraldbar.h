@@ -5,18 +5,8 @@ static const char *emid[] = {"cpu","ram","temp","wifi","bt","volume","light","ba
 static int
 emdraw(Monitor *m, int from)
 {
-    static const char *palette[] = {"#00DFA2","#C3A6FF","#FFAD73","#7DBAFF","#64DFEF","#FFD479","#E2EEE9","#FF647F","#829B95"};
-    static Clr ink[9][3];
-    static int ready;
-    int i, j, n = 0, x = m->ww, left = from + bh + 1, width, pad;
+    int i, j, slot, n = 0, x = m->ww, left = from + bh + 1, width, pad;
     char buf[sizeof stext], *parts[13], *p;
-    if (!ready) {
-        for (j=0; j<9; j++) {
-            memcpy(ink[j], scheme[SchemeNorm], sizeof ink[j]);
-            drw_clr_create(drw, &ink[j][ColFg], palette[j]);
-        }
-        ready = 1;
-    }
     memset(emleft, 0, sizeof emleft);
     memset(emright, 0, sizeof emright);
     snprintf(buf, sizeof buf, "%s", stext);
@@ -35,8 +25,9 @@ emdraw(Monitor *m, int from)
         emstart=x-width;
         return width;
     }
-    pad = m->ww < 1450 ? 5 : 9;
-    for (i=12; i>=0; i--) {
+    pad = prefs.pad;
+    for (slot=prefs.nmods-1; slot>=0; slot--) {
+        i=prefs.order[slot];
         p=parts[i];
         if (*p<'0' || *p>'8' || !p[1]) continue;
         j=*p++-'0';
@@ -45,7 +36,7 @@ emdraw(Monitor *m, int from)
         emright[i]=x;
         x-=width;
         emleft[i]=x;
-        drw_setscheme(drw,ink[j]);
+        drw_setscheme(drw,scheme[8+j]);
         drw_text(drw,x,0,width,bh,pad,p,0);
     }
     drw_setscheme(drw,scheme[SchemeNorm]);
@@ -62,9 +53,7 @@ emclick(int pos, unsigned int button)
     key[0]=(char)('0'+button);
     for (i=0; i<13; i++) {
         if (pos>=emleft[i] && pos<emright[i]) {
-            const char *cmd[] = {"/bin/sh","-c",
-                "exec \"$HOME/Projects/zanaty-dwm/scripts/emerald-bar.py\" \"$1\" \"$2\"",
-                "emerald",emid[i],key,NULL};
+            const char *cmd[] = {"emerald-bar.py",emid[i],key,NULL};
             Arg a = {.v=cmd};
             spawn(&a);
             return;
