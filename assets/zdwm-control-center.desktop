@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=zdwm Control Center
+Comment=Appearance, windows, keyboard and system settings
+Type=Application
+Exec=zdwm settings
+Icon=zdwm
+Categories=Settings;DesktopSettings;
+StartupWMClass=zdwm-control-center

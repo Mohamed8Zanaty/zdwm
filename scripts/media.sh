@@ -1,6 +1,6 @@
 #!/bin/bash
 # Emerald OSD v1
-dir="$HOME/Projects/zanaty-dwm/scripts"
+dir=$(CDPATH="" cd -- "$(dirname -- "$0")" && pwd)
 case "${1:-}" in
   vol-up|vol-down|mute|mic|bright-up|bright-down) ;;
   *) exec "$dir/media-before-osd.sh" "$@" ;;

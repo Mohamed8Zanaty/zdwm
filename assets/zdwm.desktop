@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=zdwm
+Comment=Keyboard-driven X11 desktop
+Type=Application
+Exec=/bin/sh -c "exec \\"\\$HOME/.local/bin/zdwm\\" session"
+Icon=zdwm

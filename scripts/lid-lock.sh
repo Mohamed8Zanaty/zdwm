@@ -2,19 +2,20 @@
 # Emerald Z / dwm only
 set -u
 [[ ${XDG_SESSION_TYPE:-} == x11 && ${XDG_CURRENT_DESKTOP:-} == dwm ]] || exit 1
-dir="$HOME/Projects/zanaty-dwm/scripts"
+dir=$(CDPATH="" cd -- "$(dirname -- "$0")" && pwd)
 exec 9>"${XDG_RUNTIME_DIR:?}/zanaty-lock-${DISPLAY//\//_}.pid"
 flock -n 9 || exit 0
-elogind-inhibit --what=handle-lid-switch --who=Zanaty-DWM --why=Lock-only --mode=block tail --pid=$$ -f /dev/null 9>&- &
-# Session-only. Avoid adding an idle timeout to this lid-lock setup.
-xset s off
+if [[ ${ZDWM_LID:-Lock only} == "Lock only" ]] && compgen -G '/proc/acpi/button/lid/*/state' >/dev/null; then
+elogind-inhibit --what=handle-lid-switch --who=zdwm --why=Lock-only --mode=block tail --pid=$$ -f /dev/null 9>&- &
+fi
+xset s "${ZDWM_IDLE:-0}" 0
 xss-lock --transfer-sleep-lock -- "$dir/emerald-lock.sh" foreground 9>&- &
 child=$!
 trap 'kill "$child" 2>/dev/null || true' EXIT
 trap 'exit' HUP INT TERM
 shopt -s nullglob
 lids=(/proc/acpi/button/lid/*/state)
-if (( ${#lids[@]} )); then
+if (( ${#lids[@]} )) && [[ ${ZDWM_LID:-Lock only} == "Lock only" ]]; then
     prev=open
     while kill -0 "$child" 2>/dev/null; do
         state=open
@@ -31,4 +32,4 @@ else
     echo "No readable ACPI lid file. Only elogind sleep/lock events are available." >&2
 fi
 wait "$child"
-notify-send -u critical "Zanaty lock" "Automatic lock stopped. Check zanaty-lid.log in your runtime directory." 9>&- || :
+notify-send -u critical "zdwm lock" "Automatic lock stopped. Check the session log." 9>&- || :

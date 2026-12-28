@@ -1,6 +1,13 @@
 #!/bin/sh
 
-ROOT="$HOME/Projects/zanaty-dwm"
+# Compatibility entry only. New installations run the installed zdwm session.
+ROOT=$(CDPATH="" cd -- "$(dirname -- "$0")/.." && pwd)
+
+# Optional, reversible bridge for an existing v1 display-manager entry.
+choice=${XDG_STATE_HOME:-"$HOME/.local/state"}/zdwm/login
+if [ -f "$choice" ] && [ "$(cat "$choice")" = zdwm ] && [ -x "$HOME/.local/bin/zdwm" ]; then
+    exec "$HOME/.local/bin/zdwm" session
+fi
 
 export XDG_CURRENT_DESKTOP=dwm
 export XDG_SESSION_DESKTOP=dwm
@@ -33,7 +40,7 @@ fi
 
 # Wallpaper
 WALL=$(find "$ROOT/wallpapers" -maxdepth 1 -type f \
-    \( -iname '*.png' -o -iname '*.jpg' \
+    \( -iname '*.svg' -o -iname '*.png' -o -iname '*.jpg' \
     -o -iname '*.jpeg' -o -iname '*.webp' \) \
     -print -quit)
 
@@ -56,8 +63,21 @@ DUNST_PID=$!
 "$ROOT/scripts/status.sh" &
 STATUS_PID=$!
 
+
+# CourseTrack external player tracking
+CT_PID=""
+if [ -x "$HOME/.local/bin/ct" ]; then
+    mkdir -p "$HOME/.local/state/coursetrack"
+    flock -n -F "$HOME/.local/state/coursetrack/tracker.lock" "$HOME/.local/bin/ct" track >> "$HOME/.local/state/coursetrack/tracker.log" 2>&1 &
+    CT_PID=$!
+fi
+
 # Cleanup
 cleanup() {
+    if [ -n "${CT_PID:-}" ]; then
+        kill "$CT_PID" 2>/dev/null || :
+    fi
+
     if [ -n "${LID_PID:-}" ]; then kill "$LID_PID" 2>/dev/null || :; fi
     kill "$DUNST_PID" 2>/dev/null
     kill "$STATUS_PID" "$PICOM_PID" 2>/dev/null
@@ -68,7 +88,7 @@ cleanup() {
 
 trap cleanup EXIT
 
-cd "$HOME"
+cd "$HOME" || exit
 
 # Emerald Z lid + suspend lock
 "$ROOT/scripts/lid-lock.sh" >> "$XDG_RUNTIME_DIR/zanaty-lid.log" 2>&1 &
@@ -78,7 +98,7 @@ LID_PID=$!
 
 # Emerald touchpad only
 (
-    tp='DELL0949:00 04F3:30CB Touchpad'
+    tp=$(xinput list --name-only | grep -im1 touchpad) || exit 0
     prop() { name="$1"; shift; xinput set-prop "$tp" "libinput $name" "$@"; }
     prop "Tapping Enabled" 1
     prop "Tapping Button Mapping Enabled" 1 0

@@ -1,8 +1,9 @@
 #!/bin/sh
 
+theme=${ZDWM_GEN:-}/launcher.rasi
+if [ -z "${ZDWM_GEN:-}" ]; then theme=$(dirname "$0")/../config/rofi/emerald.rasi; fi
 exec copyq eval -- '
-var theme = str(env("HOME")) +
-    "/Projects/zanaty-dwm/config/rofi/emerald.rasi";
+var theme = str(arguments[0]);
 
 var items = [];
 var lines = [];
@@ -64,4 +65,4 @@ if (lines.length === 0) {
             copy(items[index]);
     }
 }
-'
+' "$theme"

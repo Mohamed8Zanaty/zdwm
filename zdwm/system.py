@@ -1,0 +1,209 @@
+"""On-demand probes. No privileged actions and no polling service."""
+
+import configparser
+import os
+import platform
+import re
+import runpy
+import shlex
+import shutil
+import subprocess as sp
+import time
+from pathlib import Path
+
+from . import VERSION
+from .dependencies import OPTIONAL, REQUIRED
+from .model import CONFIG, DATA, HOME, ROOT, load, require
+from .render import wall
+from .store import consistent, digest
+
+
+def probe(*args):
+    try:
+        r = sp.run(
+            args,
+            text=True,
+            encoding="utf8",
+            errors="replace",
+            env=dict(os.environ, LC_ALL="C.UTF-8"),
+            timeout=6,
+            capture_output=True,
+        )
+        if not r.returncode:
+            return r.stdout.strip()
+    except (sp.SubprocessError, OSError):
+        pass
+    return ""
+
+
+def output(*args):
+    r = sp.run(args, text=True, errors="replace", timeout=45, capture_output=True)
+    require(not r.returncode, r.stderr.strip() or "Command failed or no results")
+    return r.stdout.strip() or "No changes"
+
+
+def programs():
+    seen = set()
+    for directory in [
+        DATA.parent,
+        *map(Path, os.getenv("XDG_DATA_DIRS", "/usr/local/share:/usr/share").split(":")),
+    ]:
+        for path in sorted((directory / "applications").glob("*.desktop")):
+            if path.name in seen:
+                continue
+            seen.add(path.name)
+            cfg = configparser.ConfigParser(interpolation=None, strict=False)
+            try:
+                cfg.read(path)
+                e = cfg["Desktop Entry"]
+                if e.get("Type") != "Application" or e.getboolean("Hidden", False):
+                    continue
+                cmd = e.get("TryExec") or shlex.split(e.get("Exec", ""))[0]
+                ok = bool(shutil.which(cmd) or e.getboolean("DBusActivatable", False))
+                yield (
+                    e["Name"],
+                    e.get("Categories", "").split(";")[0],
+                    path,
+                    ok,
+                    e.getboolean("NoDisplay", False),
+                )
+            except (KeyError, IndexError, ValueError, OSError, configparser.Error):
+                yield (path.stem, "Invalid", path, False, True)
+
+
+def doctor():
+    issues = []
+    notes = []
+    for cmd, pkg in REQUIRED.items():
+        if not shutil.which(cmd):
+            issues.append("Missing " + pkg)
+    missing = [pkg for cmd, pkg in OPTIONAL.items() if not shutil.which(cmd)]
+    if missing:
+        notes.append("Optional packages  ·  " + ", ".join(missing))
+    try:
+        c = load()
+        if not consistent(c):
+            issues.append("Generated settings need refresh")
+        if not wall(c).is_file():
+            issues.append("Wallpaper is unavailable")
+    except (OSError, ValueError) as e:
+        issues.append(str(e))
+    for root in [CONFIG, DATA, DATA.parent / "applications", HOME / ".local/bin"]:
+        for path in root.glob("*"):
+            if path.is_symlink() and not path.exists():
+                notes.append("Broken link  ·  " + path.name)
+    for name in ("picom", "dunst", "xss-lock", "emerald-bar.py"):
+        if len(probe("pgrep", "-x", "-u", str(os.getuid()), name).splitlines()) > 1:
+            notes.append("Multiple instances  ·  " + name)
+    for name, _, path, ok, hidden in programs():
+        if not ok and not hidden:
+            notes.append("Check desktop entry  ·  " + path.name)
+    if not (ROOT / "dwm/dwm").is_file():
+        issues.append("Missing dwm executable")
+    manifest = ROOT / "manifest.json"
+    if manifest.exists():
+        import json
+
+        for key, val in json.loads(manifest.read_text()).items():
+            p = ROOT / key
+            if not p.is_file() or digest(p.read_bytes()) != val:
+                issues.append("Changed or missing  ·  " + key)
+    return issues, notes
+
+
+def metrics():
+    bar = runpy.run_path(str(ROOT / "scripts/emerald-bar.py"))
+    total, idle = bar["cpu"]()
+    time.sleep(0.14)
+    end, rest = bar["cpu"]()
+    used, size = bar["memory"]()
+    disk = shutil.disk_usage(HOME)
+    battery, status = bar["supply"]()
+    light = bar["light"]()
+    volume = probe("wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@")
+    connection = probe("nmcli", "-t", "-f", "NAME,TYPE", "connection", "show", "--active")
+    up = int(float(Path("/proc/uptime").read_text().split()[0])) // 60
+    count = len(probe("xbps-query", "-l").splitlines())
+    issues, notes = doctor()
+    data = {
+        "CPU": f"{max(0, 100 * (1 - (rest - idle) / max(1, end - total))):.0f}%",
+        "Memory": f"{used:.1f} / {size:.1f} GiB",
+        "Disk": f"{disk.used / disk.total:.0%}",
+        "Network": next(
+            (s.rsplit(":", 1)[0] for s in connection.splitlines() if not s.endswith(":loopback")),
+            "Offline" if connection else "Unavailable",
+        ),
+        "Sound": volume.removeprefix("Volume: ") or "Unavailable",
+        "Keyboard": bar["keyboard"]() if os.environ.get("DISPLAY") else "No X11",
+        "Uptime": f"{up // 60} h {up % 60} min",
+        "Packages": str(count or "Unavailable"),
+        "Health": f"{len(issues)} issues" if issues else "Checks passed",
+    }
+    if battery >= 0:
+        data["Battery"] = f"{battery}% · {status}"
+    if light >= 0:
+        data["Brightness"] = f"{light}%"
+    return data
+
+
+def info():
+    cpu = next(
+        (
+            s.split(":", 1)[1].strip()
+            for s in Path("/proc/cpuinfo").read_text().splitlines()
+            if s.startswith("model name")
+        ),
+        platform.machine(),
+    )
+    gpu = "\n".join(
+        s
+        for s in probe("lspci").splitlines()
+        if re.search("VGA|3D controller|Display controller", s)
+    )
+    versions = [
+        probe("xbps-query", "-p", "pkgver", p)
+        for p in (
+            "picom",
+            "dunst",
+            "alacritty",
+            "pipewire",
+            "python3-pyside6-widgets",
+            "rofi",
+            "dmenu",
+        )
+    ]
+    return "\n".join(
+        [
+            platform.freedesktop_os_release()["PRETTY_NAME"] + "  ·  " + platform.release(),
+            "zdwm " + VERSION + "  ·  dwm 6.8",
+            cpu,
+            gpu or "GPU unavailable",
+            "  ·  ".join(filter(None, versions)),
+            probe("free", "-h"),
+            probe("df", "-hT", str(HOME)),
+            probe("xrandr", "--listmonitors"),
+        ]
+    )
+
+
+def packages(action, name):
+    require(
+        re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._+-]{0,90}", name), "Enter one valid XBPS package name"
+    )
+    return {
+        "Install": ["xbps-install", name],
+        "Update": ["xbps-install", "-u", name],
+        "Remove": ["xbps-remove", name],
+    }[action]
+
+
+def largest():
+    import plistlib
+
+    db = next(Path("/var/db/xbps").glob("pkgdb-*.plist"))
+    data = plistlib.loads(db.read_bytes())
+    rows = sorted(
+        ((v.get("installed_size", 0), key) for key, v in data.items() if isinstance(v, dict)),
+        reverse=True,
+    )
+    return "\n".join(f"{size / 1048576:7.1f} MiB   {name}" for size, name in rows[:25])
