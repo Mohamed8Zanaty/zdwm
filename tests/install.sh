@@ -1,0 +1,61 @@
+#!/bin/bash
+set -eu
+cd -- "$(dirname -- "$0")/.."
+umask 077
+work=$(mktemp -d)
+trap 'python3 -c "import shutil,sys;shutil.rmtree(sys.argv[1])" "$work"' EXIT
+export HOME="$work/another user" XDG_CONFIG_HOME="$work/cfg dir" XDG_DATA_HOME="$work/data" XDG_STATE_HOME="$work/state"
+unset ZDWM_SOCKET ZDWM_GEN DISPLAY DBUS_SESSION_BUS_ADDRESS
+export PATH="$HOME/.local/bin:$PATH"
+mkdir -p "$HOME/.local/bin" "$work/a checkout"
+cp -R assets bin config dwm scripts themes zdwm wallpapers install.sh uninstall.sh "$work/a checkout/"
+cd "$work/a checkout"
+./install.sh --dry-run
+test ! -e "$XDG_DATA_HOME/zdwm"
+ln -s "$work/foreign" "$HOME/.local/bin/zdwm"
+if ./install.sh --minimal; then exit 1; fi
+test -L "$HOME/.local/bin/zdwm"
+unlink "$HOME/.local/bin/zdwm"
+./install.sh --minimal
+test ! -e "$XDG_DATA_HOME/applications/zdwm-control-center.desktop"
+zdwm login zdwm
+test "$(cat "$XDG_STATE_HOME/zdwm/login")" = zdwm
+zdwm login legacy
+test "$(cat "$XDG_STATE_HOME/zdwm/login")" = legacy
+test "$(cat "$XDG_STATE_HOME/zdwm/login.previous")" = zdwm
+zdwm theme apply desert-bloom
+zdwm profile save Study
+zdwm profile export "$work/backup.toml"
+zdwm backup
+zdwm theme apply arctic-frost
+zdwm restore
+test "$(zdwm theme current)" = desert-bloom
+zdwm theme apply amethyst-dream
+zdwm profile apply Study
+zdwm theme apply emerald-midnight
+zdwm theme previous
+test "$(zdwm theme current)" = desert-bloom
+./install.sh --full
+test -e "$XDG_DATA_HOME/applications/zdwm-control-center.desktop"
+target=$(readlink "$XDG_DATA_HOME/zdwm/current")
+./install.sh --full
+test "$(readlink "$XDG_DATA_HOME/zdwm/current")" = "$target"
+./install.sh --upgrade
+./install.sh --rollback
+test ! -e "$XDG_DATA_HOME/applications/zdwm-control-center.desktop"
+./install.sh --rollback
+test "$(zdwm theme current)" = desert-bloom
+mv "$work/a checkout" "$work/moved"
+zdwm doctor > "$work/diagnostics"
+zdwm shortcuts --list | grep 'Super+Ctrl+n'
+if flock -s "$XDG_STATE_HOME/zdwm/active.lock" ./uninstall.sh; then exit 1; fi
+test -x "$HOME/.local/bin/zdwm"
+echo 'test' > "$XDG_DATA_HOME/zdwm/current/foreign"
+if ./uninstall.sh; then exit 1; fi
+test -f "$XDG_DATA_HOME/zdwm/current/foreign"
+unlink "$XDG_DATA_HOME/zdwm/current/foreign"
+./uninstall.sh
+test ! -L "$HOME/.local/bin/zdwm"
+test -f "$XDG_CONFIG_HOME/zdwm/config.toml"
+test -f "$XDG_CONFIG_HOME/zdwm/profiles/Study.toml"
+echo "Installation lifecycle passed"

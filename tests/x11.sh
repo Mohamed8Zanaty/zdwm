@@ -1,0 +1,37 @@
+#!/bin/bash
+# A new, authenticated X server and session bus. No applications on the user's display.
+set -eu
+cd -- "$(dirname -- "$0")/.."
+umask 077
+tmp=$(mktemp -d)
+export HOME="$tmp/demo home" XDG_RUNTIME_DIR="$tmp/run" XAUTHORITY="$tmp/auth"
+mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
+unset DISPLAY DBUS_SESSION_BUS_ADDRESS XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME XDG_CONFIG_DIRS XDG_DATA_DIRS WAYLAND_DISPLAY GTK_THEME QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM ZDWM_SOCKET ZDWM_GEN FONTCONFIG_FILE
+export XDG_CURRENT_DESKTOP=test XDG_SESSION_TYPE=x11 PATH="$HOME/.local/bin:$PATH"
+export PYTHONDONTWRITEBYTECODE=1
+./install.sh --full </dev/null
+cookie=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+touch "$XAUTHORITY"
+xauth add :9999 . "$cookie"
+cleanup() {
+    if [ -n "${xpid:-}" ]; then kill "$xpid" 2>/dev/null || true; fi
+    # Remove only the isolated directory created by this invocation.
+    python3 -c 'import shutil,sys; shutil.rmtree(sys.argv[1])' "$tmp"
+}
+trap cleanup EXIT
+for size in 1366x768 1920x1080; do
+    Xvfb -displayfd 3 -screen 0 "${size}x24" -auth "$XAUTHORITY" -nolisten tcp -noreset 3>"$tmp/display-$size" &
+    xpid=$!
+    for _ in {1..100}; do
+        if [ -s "$tmp/display-$size" ]; then break; fi
+        sleep .1
+    done
+    number=$(cat "$tmp/display-$size")
+    [[ "$number" =~ ^[0-9]+$ ]] && kill -0 "$xpid" || exit 1
+    export DISPLAY=":$number"
+    xauth add "$DISPLAY" . "$cookie"
+    dbus-run-session -- python3 tests/x11.py "$size"
+    kill "$xpid"
+    wait "$xpid" || true
+    xpid=
+done
