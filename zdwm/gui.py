@@ -1,0 +1,666 @@
+"""zdwm Control Center. Widgets edit a draft. Only Apply publishes it."""
+
+import copy
+import os
+import shutil
+from pathlib import Path
+
+from PySide6.QtCore import QSize, Qt, QThreadPool, QTimer
+from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPixmap, QShortcut
+from PySide6.QtWidgets import (
+    QApplication,
+    QColorDialog,
+    QCompleter,
+    QFileDialog,
+    QGridLayout,
+    QHBoxLayout,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QScrollArea,
+    QSlider,
+    QSpinBox,
+    QWidget,
+)
+
+from . import VERSION, store, system
+from .model import COLORS, PAGES, ROOT, THEMES, defaults, load, validate
+from .panels import Panels
+from .render import palette
+from .widgets import (
+    PATHS,
+    Diagram,
+    Scene,
+    Switch,
+    Work,
+    add,
+    box,
+    button,
+    combo,
+    icon,
+    label,
+    pixmap,
+    style,
+)
+
+HELP = {
+    "wallpaper": "Leave blank to follow the theme.",
+    "accent": "Leave blank for the theme color.",
+    "mode": "Choose light or dark surfaces, or follow the theme.",
+    "bar_height": "Minimum in pixels. Grows to fit the font.",
+    "smart_gaps": "Remove the outer gap for a single tiled window.",
+    "padding": "Extra inset even with smart gaps enabled.",
+    "pinned": "Workspace numbers to always show, for example 1 3.",
+    "labels": "Nine short labels separated by spaces.",
+    "clock": "strftime date and time, e.g. %a %d %b  %H:%M",
+    "switch": "Alt + Shift by default. Super + Space also has a layout binding.",
+    "keyboard": "US first keeps shortcuts working in Arabic.",
+    "lock_minutes": "Zero disables idle locking. Suspend still uses xss-lock.",
+    "display_sleep": "Minutes before DPMS sleeps. Zero disables the timer.",
+    "tracker": "Start CourseTrack when ct is available.",
+    "terminal_theme": "Bash options apply to the managed Alacritty launch.",
+    "caps": "Remap Caps Lock for the current desktop.",
+    "interval": "Seconds between status samples.",
+    "blur": "Requires working GLX support in Picom.",
+    "quiet": "Pause Dunst notifications until you turn this off.",
+    "qt_theme": "qt5ct / qt6ct defaults. Existing toolkit settings take priority.",
+    "startup": "Commands are launched directly without shell expansion.",
+}
+DEPEND = {
+    "numlock": "numlockx",
+    "tracker": "ct",
+    "touchpad": "xinput",
+    "gtk_theme": "xsettingsd",
+    "qt_theme": "qt5ct",
+    "dpi": "xsettingsd",
+    "dunst": "dunst",
+    "pipewire": "pipewire",
+    "copyq": "copyq",
+    "picom": "picom",
+}
+for k in PAGES["Appearance"]["Effects"]:
+    DEPEND[k] = "picom"
+for group in PAGES["Notifications"].values():
+    for k in group:
+        DEPEND[k] = "dunst"
+
+
+def pretty(k):
+    return {
+        "dpi": "Display DPI",
+        "qt_theme": "Qt palette",
+        "gtk_theme": "GTK theme",
+        "mono": "Monospace font",
+        "master_percent": "Master width (%)",
+        "delay": "Repeat delay (ms)",
+        "repeat": "Repeat rate (keys/s)",
+        "animation_ms": "Fade duration (ms)",
+        "quiet": "Do not disturb",
+        "tracker": "CourseTrack",
+        "interval": "Refresh interval",
+        "numlock": "Num Lock",
+        "inactive_opacity": "Inactive opacity (%)",
+        "lock_minutes": "Auto-lock (minutes)",
+        "follow_mouse": "Focus follows mouse",
+        "icons": "Icon theme",
+        "files": "File manager",
+        "bt": "Bluetooth",
+        "wifi": "Network",
+        "cpu": "CPU",
+        "ram": "Memory",
+        "bg": "Background",
+    }.get(k, k.replace("_", " ").capitalize())
+
+
+class Center(QWidget, Panels):
+    def __init__(self, page="Overview"):
+        super().__init__()
+        self.setObjectName("main")
+        self.setWindowTitle("zdwm Control Center")
+        self.setWindowIcon(QIcon(str(ROOT / "assets/zdwm.svg")))
+        self.resize(1060, 700)
+        self.setMinimumSize(770, 505)
+        self.rev = store.revision()
+        self.saved = load()
+        self.c = copy.deepcopy(self.saved)
+        self.jobs = set()
+        self.page = ""
+        self.serial = 0
+        self.busy = False
+        self.inputs = {}
+        main = QHBoxLayout(self)
+        main.setContentsMargins(0, 0, 0, 0)
+        main.setSpacing(0)
+        side = box(margin=13, gap=13, role="side")
+        side.setFixedWidth(221)
+        logo = label("")
+        logo.setPixmap(
+            QPixmap(str(ROOT / "assets/zdwm.svg")).scaled(
+                36, 36, Qt.KeepAspectRatio, Qt.SmoothTransformation
+            )
+        )
+        add(side, add(box(True, 4), logo, label("zdwm", "brand"), None))
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Search settings   Ctrl K")
+        self.search.setClearButtonEnabled(True)
+        self.search.setAccessibleName("Search settings")
+        self.index = {name: (name, None) for name in PATHS}
+        self.index.update(
+            {
+                f"{pretty(k)}  ·  {page}": (page, k)
+                for page, groups in PAGES.items()
+                for fields in groups.values()
+                for k in fields
+            }
+        )
+        self.index.update(
+            {
+                "Shortcuts": ("Keyboard", None),
+                "Backup": ("Profiles", None),
+                "Wi-Fi": ("Connections", None),
+                "Bluetooth": ("Connections", None),
+                "Updates": ("System", None),
+                "Volume": ("Sound", None),
+                "Window rules": ("Windows", None),
+                "XBPS": ("Applications", None),
+            }
+        )
+        comp = QCompleter(list(self.index), self)
+        comp.setFilterMode(Qt.MatchContains)
+        comp.setCaseSensitivity(Qt.CaseInsensitive)
+        self.search.setCompleter(comp)
+        comp.activated.connect(self.jump)
+        self.search.returnPressed.connect(lambda: self.jump(self.search.text()))
+        self.nav = QListWidget()
+        self.nav.setObjectName("nav")
+        self.nav.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.nav.setIconSize(QSize(18, 18))
+        self.nav.setVerticalScrollMode(QListWidget.ScrollPerPixel)
+        for name in PATHS:
+            self.nav.addItem(QListWidgetItem(name))
+        add(
+            side,
+            self.search,
+            self.nav,
+            label("   Control Center    /    " + VERSION, "muted"),
+        )
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.state = label("", "muted", True)
+        self.apply_button = button("Apply", self.commit, "apply")
+        self.cancel_button = button("Cancel", self.cancel)
+        footer = add(
+            box(True, 12, 9, "footer"),
+            self.state,
+            self.cancel_button,
+            self.apply_button,
+        )
+        footer.layout().setStretch(0, 1)
+        footer.setMinimumHeight(60)
+        content = add(box(gap=0), self.scroll, footer)
+        main.addWidget(side)
+        main.addWidget(content, 1)
+        self.nav.currentTextChanged.connect(self.open_page)
+        self.navigate(page if page in PATHS else "Overview")
+        for key, fn in [
+            ("Ctrl+K", self.search.setFocus),
+            ("Ctrl+S", self.commit),
+            ("Ctrl+Z", self.cancel),
+            ("Ctrl+R", self.reload),
+        ]:
+            QShortcut(QKeySequence(key), self, activated=fn)
+        self.refresh()
+
+    def jump(self, text):
+        if not text:
+            return
+        choice = next(
+            (s for s in self.index if s == text),
+            next((s for s in self.index if text.lower() in s.lower()), None),
+        )
+        if not choice:
+            return
+        page, k = self.index[choice]
+        self.search.clear()
+        self.navigate(page)
+        if k in self.inputs:
+            self.inputs[k].setFocus()
+            QTimer.singleShot(
+                0,
+                lambda: (
+                    self.scroll.ensureWidgetVisible(self.inputs[k])
+                    if k in self.inputs
+                    else None
+                ),
+            )
+
+    def navigate(self, page):
+        idx = list(PATHS).index(page)
+        if self.nav.currentRow() == idx:
+            self.open_page(page)
+        else:
+            self.nav.setCurrentRow(idx)
+
+    def refresh(self, msg=""):
+        dirty = self.c != self.saved
+        self.apply_button.setEnabled(dirty and not self.busy)
+        self.cancel_button.setEnabled(dirty and not self.busy)
+        self.state.setText(
+            msg
+            if msg
+            else "Unsaved changes"
+            if dirty
+            else "Changes saved"
+            if os.getenv("ZDWM_SOCKET")
+            else "Desktop changes apply at next zdwm login"
+        )
+        self.state.setToolTip(self.state.text())
+        if self.diagram:
+            self.diagram.update()
+
+    def set(self, key, value):
+        self.c[key] = value
+        self.refresh()
+
+    def reload(self):
+        if self.busy:
+            return
+        if self.c != self.saved and not self.ask(
+            "Discard the draft and read settings from disk?"
+        ):
+            return
+        try:
+            self.rev = store.revision()
+            self.saved = load()
+            self.cancel()
+        except Exception as e:
+            self.error(e)
+
+    def cancel(self):
+        if self.busy:
+            return
+        self.c = copy.deepcopy(self.saved)
+        self.open_page(self.page)
+        self.refresh()
+
+    def commit(self):
+        if self.busy or self.c == self.saved:
+            return
+        try:
+            cfg = validate(copy.deepcopy(self.c))
+        except ValueError as e:
+            return self.error(e)
+        changed = [k for k in cfg if self.saved.get(k) != cfg[k]]
+        if not self.ask("Apply these changes?", self.diff(cfg, self.saved)):
+            return
+        self.busy = True
+        self.scroll.setEnabled(False)
+        self.nav.setEnabled(False)
+        self.search.setEnabled(False)
+
+        def done(rev):
+            self.rev = rev
+            self.saved = cfg
+            self.c = copy.deepcopy(cfg)
+            self.open_page(self.page)
+            later = any(
+                k
+                in (
+                    "startup",
+                    "dunst",
+                    "pipewire",
+                    "tracker",
+                    "copyq",
+                    "touchpad",
+                    "lid",
+                    "gtk_theme",
+                    "qt_theme",
+                    "cursor",
+                    "cursor_size",
+                )
+                for k in changed
+            )
+            self.refresh(
+                "Saved · next login for session options"
+                if later or not os.getenv("ZDWM_SOCKET")
+                else "Applied · reopen apps for toolkit changes"
+            )
+
+        self.task(lambda: store.apply(cfg, self.rev), done, writing=True)
+
+    def diff(self, c, base=None):
+        base = self.c if base is None else base
+        return "\n".join(
+            f"{pretty(k)}     {base.get(k)}   →   {v}"
+            for k, v in c.items()
+            if base.get(k) != v
+        )
+
+    def ask(self, text, detail=""):
+        msg = QMessageBox(self)
+        msg.setTextFormat(Qt.PlainText)
+        msg.setWindowTitle("zdwm")
+        msg.setText(text)
+        if detail:
+            msg.setDetailedText(detail)
+            msg.setInformativeText(detail[:370] + ("…" if len(detail) > 370 else ""))
+        msg.setStandardButtons(QMessageBox.Ok | QMessageBox.Cancel)
+        msg.setDefaultButton(QMessageBox.Cancel)
+        return msg.exec() == QMessageBox.Ok
+
+    def error(self, e):
+        self.refresh("Could not complete the operation")
+        alert = QMessageBox(self)
+        alert.setTextFormat(Qt.PlainText)
+        alert.setText(str(e)[:1000])
+        alert.setWindowTitle("zdwm Control Center")
+        alert.exec()
+
+    def task(self, fn, callback=None, writing=False, quiet=False):
+        job = Work(fn)
+        self.jobs.add(job)
+        serial = self.serial
+        if not quiet:
+            self.refresh("Applying…" if writing else "Working…")
+
+        def finished(value, error):
+            self.jobs.discard(job)
+            if writing:
+                self.busy = False
+                self.scroll.setEnabled(True)
+                self.nav.setEnabled(True)
+                self.search.setEnabled(True)
+            if self.serial != serial and not writing:
+                if error and not quiet:
+                    self.error(error)
+                return
+            if not quiet:
+                self.refresh()
+            if error:
+                return self.error(error)
+            if callback:
+                try:
+                    callback(value)
+                except Exception as e:
+                    self.error(e)
+
+        job.done.finished.connect(finished, Qt.QueuedConnection)
+        QThreadPool.globalInstance().start(job)
+
+    def closeEvent(self, event):
+        if self.busy or (
+            self.c != self.saved and not self.ask("Discard unsaved preferences?")
+        ):
+            event.ignore()
+        else:
+            self.serial += 1
+            event.accept()
+
+    def card(self, title, hint=""):
+        card = add(box(margin=16, gap=11, role="card"), label(title, "heading"))
+        if hint:
+            add(card, label(hint, "muted", True))
+        add(self.body, card)
+        return card
+
+    def reset(self):
+        keys = [k for fields in PAGES.get(self.page, {}).values() for k in fields]
+        keys.extend(
+            {
+                "Windows": ["rules"],
+                "Startup": ["startup"],
+                "Keyboard": ["bindings", "custom"],
+                "Bar & workspaces": ["modules"],
+            }.get(self.page, [])
+        )
+        if self.ask("Reset this page in the draft?", ", ".join(map(pretty, keys))):
+            d = defaults()
+            for k in keys:
+                self.c[k] = d[k]
+            self.open_page(self.page)
+            self.refresh()
+
+    def open_page(self, page):
+        self.serial += 1
+        self.page = page
+        self.inputs = {}
+        self.diagram = None
+        if not self.busy:
+            # A partial color typed by the user must never reach a Qt palette.
+            import re
+
+            for field in COLORS:
+                if self.c[field] and not re.fullmatch("#[0-9a-fA-F]{6}", self.c[field]):
+                    self.c[field] = self.saved[field]
+                    self.refresh("Incomplete color reverted · use #RRGGBB")
+        self.p = palette(self.c)
+        self.setStyleSheet(style(self.c))
+        for i, name in enumerate(PATHS):
+            self.nav.item(i).setIcon(
+                icon(name, self.p["primary" if name == page else "muted"])
+            )
+        self.body = box(margin=24, gap=14)
+        header = add(box(True), label(page, "title"), None)
+        if page in PAGES:
+            add(header, button("Reset page", self.reset))
+        elif page in ("Overview", "System", "Sound", "Connections"):
+            add(header, button("Refresh", lambda: self.open_page(page)))
+        add(self.body, header)
+        self.scroll.setWidget(self.body)
+        if page == "Overview":
+            self.overview()
+        if page == "Appearance":
+            self.appearance()
+        if page in ("Windows", "Bar & workspaces"):
+            self.diagram = Diagram(self.c, page != "Windows")
+            add(self.body, self.diagram)
+        if page == "Keyboard":
+            self.shortcuts()
+        if page == "Applications":
+            self.apps()
+        if page == "Display":
+            self.display()
+        if page == "Sound":
+            self.sound()
+        if page == "Connections":
+            self.connections()
+        if page == "Profiles":
+            self.profiles()
+        if page == "System":
+            self.maintenance()
+        if page == "Startup":
+            self.records("startup", "Startup commands")
+        if page == "Power":
+            self.power()
+        if page == "Notifications":
+            self.notifications()
+        for title, fields in PAGES.get(page, {}).items():
+            parent = self.card(title)
+            for key, spec in fields.items():
+                if key != "theme":
+                    self.field(parent, key, spec)
+        if page == "Windows":
+            self.records("rules", "Window rules")
+        if page == "Bar & workspaces":
+            self.modules()
+        if page == "Applications":
+            self.packages()
+        if page == "Startup":
+            self.services()
+        add(self.body, None)
+        self.scroll.verticalScrollBar().setValue(0)
+
+    def field(self, parent, key, spec):
+        value = self.c[key]
+        row = box(True)
+        detail = add(box(gap=2), label(pretty(key)))
+        reason = ""
+        if key in DEPEND and not shutil.which(DEPEND[key]):
+            reason = "Needs " + DEPEND[key]
+        if key == "battery_alerts" and not list(
+            Path("/sys/class/power_supply").glob("BAT*")
+        ):
+            reason = "No battery detected"
+        if key == "lid" and not list(Path("/proc/acpi/button/lid").glob("*/state")):
+            reason = "No ACPI lid available"
+        if reason or key in HELP:
+            add(detail, label(reason or HELP[key], "muted", True))
+        row.layout().addWidget(detail, 1)
+        if type(value) is bool:
+            widget = Switch(value, self.p)
+            widget.toggled.connect(lambda v: self.set(key, v))
+        elif isinstance(spec, list):
+            widget = combo(spec, value)
+            widget.currentTextChanged.connect(lambda v: self.set(key, v))
+            if key == "mode":
+                widget.activated.connect(lambda *_: self.open_page("Appearance"))
+        elif type(value) is int:
+            widget = QSpinBox()
+            widget.setRange(*spec[1:])
+            widget.setValue(value)
+            widget.setFixedWidth(96)
+            widget.valueChanged.connect(lambda v: self.set(key, v))
+            if spec[-1] <= 1200:
+                slider = QSlider(Qt.Horizontal)
+                slider.setFixedWidth(122)
+                slider.setRange(*spec[1:])
+                slider.setValue(value)
+                slider.valueChanged.connect(widget.setValue)
+                widget.valueChanged.connect(slider.setValue)
+                slider.setDisabled(bool(reason))
+                slider.setAccessibleName(pretty(key))
+                add(row, slider)
+        else:
+            widget = QLineEdit(value)
+            widget.setFixedWidth(
+                201 if key not in COLORS and key != "wallpaper" else 140
+            )
+            widget.setClearButtonEnabled(True)
+            widget.setPlaceholderText("Theme default" if key in COLORS else "Automatic")
+            widget.textChanged.connect(lambda v: self.set(key, v))
+            if key in COLORS:
+
+                def choose():
+                    color = QColorDialog.getColor(
+                        QColor(widget.text() or self.p["primary"]), self
+                    )
+                    if color.isValid():
+                        widget.setText(color.name())
+                        if key == "accent":
+                            self.open_page(self.page)
+
+                add(row, button("Color", choose))
+            if key == "wallpaper":
+
+                def browse():
+                    path, _ = QFileDialog.getOpenFileName(
+                        self,
+                        "Select wallpaper",
+                        str(Path.home()),
+                        "Images (*.png *.svg *.jpg *.jpeg *.webp)",
+                    )
+                    if path:
+                        widget.setText(path)
+                        self.open_page(self.page)
+
+                add(row, button("Browse", browse))
+        widget.setDisabled(bool(reason))
+        widget.setAccessibleName(pretty(key))
+        self.inputs[key] = widget
+        add(parent, add(row, widget))
+
+    def overview(self):
+        add(self.body, Scene(self.c, 155))
+        actions = box(True)
+        for name, page in [
+            ("Change theme", "Appearance"),
+            ("Wallpaper", "Appearance"),
+            ("Shortcuts", "Keyboard"),
+            ("Startup", "Startup"),
+            ("System", "System"),
+        ]:
+            add(
+                actions,
+                button(
+                    name,
+                    lambda title=name, p=page: (
+                        self.jump("Wallpaper  ·  Appearance")
+                        if title == "Wallpaper"
+                        else self.navigate(p)
+                    ),
+                ),
+            )
+        add(self.body, actions)
+        info = self.card("At a glance")
+        progress = label("Reading system information…", "muted")
+        grid = QGridLayout()
+        grid.setSpacing(12)
+        add(info, progress)
+        info.layout().addLayout(grid)
+
+        def display(data):
+            progress.hide()
+            for i, (k, v) in enumerate(data.items()):
+                w = label(v, "value", True)
+                w.setToolTip(v)
+                grid.addWidget(add(box(gap=3), label(k, "muted"), w), i // 3, i % 3)
+
+        self.task(system.metrics, display, quiet=True)
+        add(
+            self.body,
+            add(
+                box(True),
+                button("Run Doctor", self.doctor),
+                button("Check updates", self.updates),
+                button("Back up", self.backup),
+                button("Restore", lambda: self.navigate("Profiles")),
+            ),
+        )
+
+    def appearance(self):
+        add(self.body, Scene(self.c, 146))
+        grid = QGridLayout()
+        for idx, name in enumerate(THEMES):
+
+            def select(n=name):
+                self.c.update(theme=n, accent="", mode="Automatic", wallpaper="")
+                self.open_page("Appearance")
+                self.refresh(
+                    "Preview · Apply to save or Cancel to undo"
+                    if self.c != self.saved
+                    else ""
+                )
+
+            w = button(
+                name.replace("-", " ").title(),
+                select,
+                "chosen" if name == self.c["theme"] else "theme",
+            )
+            w.setIcon(QIcon(pixmap(ROOT / "wallpapers" / (name + ".svg"), 160)))
+            w.setIconSize(QSize(86, 48))
+            grid.addWidget(w, idx // 2, idx % 2)
+        self.body.layout().addLayout(grid)
+        add(
+            self.body,
+            label(
+                "Theme previews are local until you apply. Each theme includes its matching wallpaper.",
+                "muted",
+                True,
+            ),
+        )
+
+
+def show(page):
+    app = QApplication(["zdwm-control-center"])
+    app.setApplicationName("zdwm-control-center")
+    app.setDesktopFileName("zdwm-control-center")
+    app.setStyle("Fusion")
+    c = load()
+    app.setFont(QFont(c["font"], c["font_size"]))
+    w = Center(page)
+    w.show()
+    rc = app.exec()
+    QThreadPool.globalInstance().waitForDone()
+    return rc
