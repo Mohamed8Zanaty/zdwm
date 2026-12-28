@@ -1,25 +1,21 @@
 *.o
 *.tar.gz
 /dwm/dwm
-
-# Emerald backup files
+/dwm/bindings.h
 *.bak
 *.bak.*
 *.before-*
 *.orig
 *.rej
 *~
-
-# Build artifacts
-*.o
-dwm/dwm
-*.tar.gz
-
-# Python
 __pycache__/
 *.pyc
 .venv/
-
-# Local files
+.ruff_cache/
 .env
 *.log
+# Personal v1 artwork and a locally copied system desktop entry
+/wallpapers/Emerald-Z.png
+/wallpapers/Jade Circuit Z with Arabic Verse.png
+/docs/emerald/*.png
+/config/emerald-midnight/share/applications/org.kde.dolphin.desktop

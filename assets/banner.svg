@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 210" width="1200" height="210" role="img" aria-label="zdwm, an X11 desktop for Void Linux">
+  <rect width="1200" height="210" fill="#0b1412"/>
+  <circle cx="956" cy="77" r="34" fill="#baf6d9"/>
+  <path fill="#274f46" d="M420 210 731 87 815 132 911 96 984 130 1097 50 1200 94V210Z"/>
+  <path fill="#286454" d="M530 210 707 128 852 171 942 139 1025 160 1200 80V210Z"/>
+  <path fill="#153e34" d="M450 210 651 133 791 166 925 143 1000 167 1200 111V210Z"/>
+  <path fill="#102a25" d="M488 210 693 175 820 188 999 160 1098 173 1200 144V210Z"/>
+  <g transform="translate(55,50) scale(1.7)">
+    <rect width="64" height="64" rx="16" fill="#11382e"/>
+    <path d="M14 14h36v7L26 45h24v6H14v-7l24-24H14z" fill="#72edbc"/>
+    <path d="M14 27h10L14 37zm36 10H40l10-10z" fill="#e7fff6"/>
+  </g>
+  <g font-family="DejaVu Sans,sans-serif">
+    <text x="192" y="115" font-weight="bold" font-size="79" fill="#e6f4ef" letter-spacing="-4">zdwm</text>
+    <text x="196" y="153" font-size="23" fill="#97c9b5">An X11 desktop for Void Linux</text>
+  </g>
+</svg>
