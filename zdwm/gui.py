@@ -64,7 +64,7 @@ HELP = {
     "interval": "Seconds between status samples.",
     "blur": "Requires working GLX support in Picom.",
     "quiet": "Pause Dunst notifications until you turn this off.",
-    "qt_theme": "qt5ct / qt6ct defaults. Existing toolkit settings take priority.",
+    "qt_theme": "Use the desktop palette in qt5ct and qt6ct.",
     "startup": "Commands are launched directly without shell expansion.",
 }
 DEPEND = {
@@ -88,6 +88,7 @@ for group in PAGES["Notifications"].values():
 
 def pretty(k):
     return {
+        "fastfetch": "Show Fastfetch on startup",
         "dpi": "Display DPI",
         "qt_theme": "Qt palette",
         "gtk_theme": "GTK theme",
@@ -189,11 +190,14 @@ class Center(QWidget, Panels):
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.state = label("", "muted", True)
+        self.report = button("Details", self.show_report)
+        self.report.hide()
         self.apply_button = button("Apply", self.commit, "apply")
         self.cancel_button = button("Cancel", self.cancel)
         footer = add(
             box(True, 12, 9, "footer"),
             self.state,
+            self.report,
             self.cancel_button,
             self.apply_button,
         )
@@ -285,6 +289,13 @@ class Center(QWidget, Panels):
         self.open_page(self.page)
         self.refresh()
 
+    def show_report(self):
+        msg = QMessageBox(self)
+        msg.setTextFormat(Qt.PlainText)
+        msg.setWindowTitle("Theme integration")
+        msg.setText(self.report.toolTip())
+        msg.exec()
+
     def commit(self):
         if self.busy or self.c == self.saved:
             return
@@ -300,8 +311,12 @@ class Center(QWidget, Panels):
         self.nav.setEnabled(False)
         self.search.setEnabled(False)
 
-        def done(rev):
-            self.rev = rev
+        def publish():
+            rev = store.apply(cfg, self.rev)
+            return rev, system.theme_report()
+
+        def done(result):
+            self.rev, (issues, details) = result
             self.saved = cfg
             self.c = copy.deepcopy(cfg)
             self.open_page(self.page)
@@ -322,13 +337,16 @@ class Center(QWidget, Panels):
                 )
                 for k in changed
             )
+            self.report.setToolTip("\n".join(details))
+            self.report.show()
             self.refresh(
-                "Saved · next login for session options"
+                f"Saved · {len(issues)} integration issues"
+                if issues else "Saved · next login for session options"
                 if later or not os.getenv("ZDWM_SOCKET")
-                else "Applied · reopen apps for toolkit changes"
+                else f"Applied · {details[0]}"
             )
 
-        self.task(lambda: store.apply(cfg, self.rev), done, writing=True)
+        self.task(publish, done, writing=True)
 
     def diff(self, c, base=None):
         base = self.c if base is None else base

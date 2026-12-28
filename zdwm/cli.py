@@ -17,10 +17,12 @@ from .model import (
     require,
 )
 from .render import palette
-from .system import doctor
+from .system import doctor, theme_report
 
 
 def launch(item, c):
+    if c["gtk_theme"] and os.getenv("GTK_THEME") in ("zdwm", "EmeraldMidnight", "EmeraldFirefox"):
+        os.environ.pop("GTK_THEME", None)
     p = palette(c)
     if item in ("menu", "run"):
         if shutil.which("rofi"):
@@ -55,7 +57,6 @@ def launch(item, c):
     else:
         args = command(c[item])
         if args == ["alacritty"]:
-            args += ["--config-file", GEN / "alacritty.toml"]
             if (c["prompt"], c["history"]) != ("Existing", "Existing"):
                 args += ["-e", "bash", "--rcfile", GEN / "bashrc"]
         if args == ["dolphin"] and c["qt_theme"]:
@@ -76,6 +77,7 @@ def main():
     sub.add_parser("shortcuts").add_argument("--list", action="store_true")
     sub.add_parser("restore").add_argument("snapshot", nargs="?")
     doc = sub.add_parser("doctor")
+    doc.add_argument("--theme", action="store_true")
     doc.add_argument("--fix", action="store_true")
     doc.add_argument("--yes", action="store_true")
     for cmd, actions in (
@@ -135,6 +137,10 @@ def main():
             print("Regenerate zdwm files from validated preferences and keep a backup.")
             if args.yes or input("Continue? [y/N] ").lower() == "y":
                 store.apply(load(), store.revision())
+        if args.theme:
+            issues, notes = theme_report()
+            print("\n".join(notes))
+            return int(bool(issues))
         issues, notes = doctor()
         print("\n".join([*(issues or ["Core checks passed"]), *notes]))
         return int(bool(issues))
@@ -210,6 +216,10 @@ def main():
             return store.write(path, store.tomli_w.dumps(store.portable(c)))
         c = imported(Path(args.name) if args.action == "import" else store.profile(args.name), c)
     store.apply(c, rev)
+    if cmd == "theme":
+        issues, notes = theme_report()
+        print("\n".join(notes))
+        return int(bool(issues))
     print("Applied" if os.getenv("ZDWM_SOCKET") else "Saved for next zdwm login")
 
 

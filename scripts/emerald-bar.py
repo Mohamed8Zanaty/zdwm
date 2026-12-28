@@ -12,6 +12,10 @@ import time
 from html import escape
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from zdwm import audio as mixer  # noqa: E402
+
 D = Path(__file__).resolve().parent
 R = D.parent
 GEN = Path(os.getenv("ZDWM_GEN", R / "config"))
@@ -66,7 +70,7 @@ def launch(*args):
 def term(*args):
     cmd = ["alacritty"]
     cfg = Path(os.getenv("ZDWM_GEN", R / "config/alacritty")) / "alacritty.toml"
-    if cfg.exists():
+    if "ZDWM_GEN" not in os.environ and cfg.exists():
         cmd += ["--config-file", cfg]
     launch(*cmd, "-e", *args)
 
@@ -195,14 +199,6 @@ def bluetooth():
     return "8"
 
 
-def volume():
-    s = run("wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@")
-    m = re.search(r"Volume:\s*([0-9.]+)", s)
-    if "MUTED" in s:
-        return "8 mute"
-    return "0 " + str(round(float(m[1]) * 100)) + "%" if m else "8 ?"
-
-
 def emerald_bell():
     pause = run("dunstctl", "is-paused").lower()
     if pause not in ("true", "false"):
@@ -233,10 +229,22 @@ def emerald_music_block():
 
 
 def status():
+    import signal
+
+    monitor = mixer.Monitor()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    try:
+        publish(monitor)
+    finally:
+        monitor.close()
+
+
+def publish(monitor):
     import runpy
 
     # Avoid private-use tofu on minimal installs.
     icons = bool(run("fc-list", ":charset=f2db", "family"))
+    speakers = icons and bool(run("fc-list", ":charset=f057f-f0581", "family"))
     fallback = (
         "CPU",
         "RAM",
@@ -261,7 +269,12 @@ def status():
     prev, idle = cpu()
     old = ""
     tick = 0
-    while True:
+
+    def speaker():
+        block = mixer.label(monitor.state, speakers)
+        return block if speakers else block[0] + "Vol " + block[1:]
+
+    while not os.getenv("ZDWM_SOCKET") or Path(os.environ["ZDWM_SOCKET"]).exists():
         cfg = settings()
         enabled = cfg.get("modules")
 
@@ -287,7 +300,7 @@ def status():
             ("7" if t and t >= 85 else "2") + " " + (str(t) + "°" if t else "?"),
             "3 " + ssid if ssid else "8 off",
             bt,
-            volume() if visible("volume") else "",
+            "",
             "5 " + (str(brightness) + "%" if brightness >= 0 else "?"),
             (
                 "8 AC"
@@ -334,13 +347,22 @@ def status():
                 s[:1] + (fallback[i] + " " + re.sub(r"[\ue000-\uf8ff]", "", s[1:]).strip()).strip()
                 for i, s in enumerate(blocks)
             ]
-        text = "ZB1|" + "|".join(blocks)
-        if text != old:
-            if sp.call(["xsetroot", "-name", text]):
-                return
-            old = text
+
+        def push(blocks=blocks):
+            nonlocal old
+            text = "ZB1|" + "|".join(blocks)
+            if text != old:
+                if sp.call(["xsetroot", "-name", text]):
+                    sys.exit(0)
+                old = text
+
+        enabled_audio = visible("volume")
+        blocks[5] = speaker() if enabled_audio else ""
+        push()
         tick += 1
-        time.sleep(cfg.get("interval", 3))
+        for _ in monitor.events(cfg.get("interval", 3), enabled_audio):
+            blocks[5] = speaker()
+            push()
 
 
 def action(key, n):
@@ -402,7 +424,7 @@ def action(key, n):
             launch("bash", D / "media.sh", "mute")
         val = str(values[opt - int(audio)]) + "%"
         if audio:
-            launch("wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", val)
+            mixer.change("volume", val)
         else:
             launch("brightnessctl", "-c", "backlight", "set", val)
 

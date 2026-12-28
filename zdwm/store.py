@@ -3,6 +3,7 @@
 import contextlib
 import fcntl
 import hashlib
+import json
 import os
 import re
 import socket
@@ -13,6 +14,7 @@ from pathlib import Path
 
 import tomli_w
 
+from . import integrations
 from .model import (
     CONFIG,
     FILE,
@@ -65,9 +67,7 @@ def lock(name="settings", *, shared=False, wait=True):
 
 
 def snapshot(data):
-    path = HISTORY / (
-        time.strftime("%Y%m%d-%H%M%S") + "-" + str(time.time_ns()) + ".toml"
-    )
+    path = HISTORY / (time.strftime("%Y%m%d-%H%M%S") + "-" + str(time.time_ns()) + ".toml")
     write(path, data)
     return path
 
@@ -116,12 +116,62 @@ def contact(message):
 
 
 def consistent(c):
-    if not GEN.is_symlink():
+    if not GEN.is_symlink() or (GEN / "fastfetch.enabled").is_file() != c["fastfetch"]:
         return False
     return all(
         (GEN / key).is_file() and (GEN / key).read_text() == text
         for key, text in render(c, revision()).items()
     )
+
+
+def backup_apps(files):
+    """Retain originals and their modes, including an explicit absent-file record."""
+    if not files:
+        return
+    folder = STATE / "applications" / str(time.time_ns())
+    index = {}
+    for i, (path, (old, data, mode)) in enumerate(files.items()):
+        if old is not None:
+            write(folder / str(i), old)
+        index[str(path)] = dict(
+            original=str(i) if old is not None else None,
+            mode=mode,
+            installed=digest(data) if data is not None else None,
+        )
+    write(folder / "index.json", json.dumps(index, indent=2))
+
+
+def originals(qt_only=False):
+    """Undo only uninterrupted chains of our own changes. Keep later user edits."""
+    seen = {}
+    untouched = set()
+    for path in sorted((STATE / "applications").glob("*/index.json"), reverse=True):
+        for filename, info in json.loads(path.read_text()).items():
+            target = Path(filename)
+            if qt_only and target.name not in ("qt5ct.conf", "qt6ct.conf", "kdeglobals"):
+                continue
+            if target in untouched or target.is_symlink() or not target.is_file():
+                continue
+            current, data, _ = seen.get(target, (None, None, None))
+            if target not in seen:
+                current = data = target.read_bytes()
+            if data is None or digest(data) != info["installed"]:
+                untouched.add(target)
+                continue
+            original = info["original"]
+            prior = (path.parent / original).read_bytes() if original else None
+            seen[target] = (current, prior, info["mode"])
+    return seen
+
+
+def restore_apps(dry=False):
+    for target, (_, data, mode) in originals().items():
+        if dry:
+            print("Restore", target)
+        elif data is None:
+            target.unlink()
+        else:
+            write(target, data, mode)
 
 
 def apply(cfg, expected=None, *, repair=False, live=True):
@@ -130,9 +180,7 @@ def apply(cfg, expected=None, *, repair=False, live=True):
     if c["wallpaper"]:
         import subprocess
 
-        result = subprocess.run(
-            ["feh", "--list", wall(c)], capture_output=True, timeout=10
-        )
+        result = subprocess.run(["feh", "--list", wall(c)], capture_output=True, timeout=10)
         require(
             result.returncode == 0 and len(result.stdout.splitlines()) >= 2,
             "Wallpaper could not be decoded",
@@ -149,7 +197,11 @@ def apply(cfg, expected=None, *, repair=False, live=True):
             "Unexpected zdwm configuration path",
         )
         old = FILE.read_bytes() if before else None
-        data = tomli_w.dumps(c).encode()
+        # Omit the default so the running 2.0.0 supervisor can still read the projection.
+        saved = c.copy()
+        if not saved["fastfetch"]:
+            del saved["fastfetch"]
+        data = tomli_w.dumps(saved).encode()
         if old:
             try:
                 if load() == c and tomllib.loads(old.decode()).get("version") == 2:
@@ -158,9 +210,15 @@ def apply(cfg, expected=None, *, repair=False, live=True):
                 if not repair:
                     raise
         rev = digest(data)
-        if before == rev and consistent(c):
-            return rev
         outputs = render(c, rev)
+        plan = integrations.plan(c, outputs)
+        if not c["qt_theme"] and old and not repair and load()["qt_theme"]:
+            plan.files.update(originals(qt_only=True))
+        if before == rev and not plan.files and consistent(c):
+            if live:
+                errors = integrations.terminal_errors(outputs, reload=True)
+                require(not errors, "\n".join(errors))
+            return rev
         CONFIG.mkdir(mode=0o700, parents=True, exist_ok=True)
         previous = GEN.readlink() if GEN.is_symlink() else None
         releases = CONFIG / "renders"
@@ -171,13 +229,38 @@ def apply(cfg, expected=None, *, repair=False, live=True):
         require(revision() == before, "Configuration changed during rendering")
         if old is not None:
             snapshot(old)
+        backup_apps(plan.files)
+        written = []
         try:
             switch(GEN, folder)
+            for path, (original, content, mode) in plan.files.items():
+                require(
+                    (path.read_bytes() if path.exists() else None) == original,
+                    f"{path} changed during apply",
+                )
+                if content is None:
+                    path.unlink()
+                else:
+                    write(path, content, mode)
+                written.append(path)
+                require(
+                    (path.read_bytes() if path.exists() else None) == content,
+                    f"Verification failed for {path}",
+                )
             if old != data:
                 write(FILE, data)
             if live:
                 contact("reload " + rev)
+                errors = integrations.terminal_errors(outputs, reload=True)
+                require(not errors, "\n".join(errors))
         except BaseException:
+            for path in reversed(written):
+                original, content, mode = plan.files[path]
+                if (path.read_bytes() if path.is_file() else None) == content:
+                    if original is None:
+                        path.unlink()
+                    else:
+                        write(path, original, mode)
             if previous:
                 switch(GEN, previous)
             elif GEN.is_symlink():
@@ -188,6 +271,10 @@ def apply(cfg, expected=None, *, repair=False, live=True):
                 FILE.unlink()
             if previous and live:
                 contact("reload " + (GEN / "wm").read_text().splitlines()[0].split()[1])
+                if (GEN / "colors.toml").exists():
+                    integrations.terminal_errors(
+                        {"colors.toml": (GEN / "colors.toml").read_text()}, reload=True
+                    )
             raise
         return rev
 
@@ -215,10 +302,6 @@ def initialize(source):
                 c["wallpaper"] = str(path)
         for item in ("ac-switch.disabled", "music-player"):
             path = legacy / item
-            if (
-                path.is_file()
-                and not (STATE / item).exists()
-                and path.stat().st_size < 1024
-            ):
+            if path.is_file() and not (STATE / item).exists() and path.stat().st_size < 1024:
                 write(STATE / item, path.read_bytes())
     return apply(c, rev, live=False)

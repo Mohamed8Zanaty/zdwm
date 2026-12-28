@@ -7,11 +7,14 @@ import hashlib
 import json
 import math
 import os
-import subprocess as sp
 import sys
 import tempfile
 import time
 from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from zdwm import audio as mixer  # noqa: E402
 
 ACTIONS = "vol-up vol-down mute mic bright-up bright-down".split()
 
@@ -130,13 +133,10 @@ def read(action):
             False,
         )
     mic = action == "mic"
-    out = sp.check_output(
-        ["wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@" if mic else "@DEFAULT_AUDIO_SINK@"],
-        env=dict(os.environ, LC_ALL="C"),
-        timeout=2,
-        text=True,
-    )
-    return "Microphone" if mic else "Volume", round(float(out.split()[1]) * 100), "MUTED" in out
+    state = mixer.volume(mic)
+    if state is None:
+        raise RuntimeError("Audio unavailable")
+    return "Microphone" if mic else "Volume", *state
 
 
 def popup(events, preview=False):

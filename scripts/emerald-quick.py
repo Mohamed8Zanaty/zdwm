@@ -2,7 +2,6 @@
 """zdwm quick panel."""
 
 import os
-import re
 import runpy
 import shutil
 import subprocess as sp
@@ -63,15 +62,10 @@ def panel(title, rows, selected=0):
 
 
 def audio(bar, source=False):
-    s = bar["run"](
-        "wpctl", "get-volume", "@DEFAULT_AUDIO_SOURCE@" if source else "@DEFAULT_AUDIO_SINK@"
-    )
-    if "MUTED" in s:
-        return "Muted"
-    m = re.search(r"Volume:\s*([0-9.]+)", s)
-    if not m:
+    state = bar["mixer"].volume(source)
+    if state is None:
         return "Unavailable"
-    return "On" if source else round(100 * float(m[1]))
+    return "Muted" if state[1] else "On" if source else state[0]
 
 
 def meter(n):
@@ -140,9 +134,9 @@ def main():
             else:
                 val = str(steps[target - len(options)]) + "%"
                 if isvol:
-                    sp.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", val], check=True)
+                    bar["mixer"].change("volume", val)
                     if vol == "Muted":
-                        sp.run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0"], check=True)
+                        bar["mixer"].change("mute", "0")
                 else:
                     sp.run(["brightnessctl", "-c", "backlight", "set", val], check=True)
         else:

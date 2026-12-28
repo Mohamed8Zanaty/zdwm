@@ -254,6 +254,9 @@ def publish(folder):
 def uninstall(dry):
     safe_links()
     require(not os.environ.get("ZDWM_SOCKET"), "Uninstall from another session")
+    from .store import restore_apps
+
+    restore_apps(dry)
     owned = []
     for p in RELEASES.glob("*"):
         try:

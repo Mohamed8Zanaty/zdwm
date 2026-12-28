@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
 )
 
+from . import audio as mixer
 from . import store, system
 from .bindings import ACTIONS, entries
 from .model import (
@@ -616,23 +617,31 @@ class Panels:
 
         def update():
             if audio:
-                return probe("wpctl", "get-volume", args[-1])
+                return mixer.volume("SOURCE" in args[-1])
             return probe("brightnessctl", "-c", "backlight", "-m")
 
         def read(text):
-            m = re.search(r"Volume:\s+([0-9.]+)" if audio else r",(\d+)%", text)
+            m = text if audio else re.search(r",(\d+)%", text)
             if not m:
                 value.setText("Unavailable")
                 row.setEnabled(False)
                 return
             row.setEnabled(True)
-            n = round(float(m[1]) * (100 if audio else 1))
+            n = m[0] if audio else int(m[1])
+            slider.setMaximum(max(100, n))
             slider.setValue(n)
             slider.setEnabled(True)
-            value.setText("Muted" if "MUTED" in text else f"{n}%")
+            value.setText("Muted" if audio and m[1] else f"{n}%")
 
         def save(cmd):
-            self.task(lambda: (output(*cmd), update())[1], read)
+            def change():
+                if audio:
+                    mixer.change("mute" if cmd == mute else "volume", cmd[-1], "SOURCE" in cmd[-2])
+                else:
+                    output(*cmd)
+                return update()
+
+            self.task(change, read)
 
         slider.valueChanged.connect(lambda n: value.setText(f"{n}%"))
         slider.sliderReleased.connect(lambda: save([*args, f"{slider.value()}%"]))
@@ -653,8 +662,8 @@ class Panels:
         card = self.card(
             "PipeWire mixer", "These controls affect the current audio server immediately."
         )
-        if not shutil.which("wpctl"):
-            add(card, label("Install WirePlumber for wpctl."))
+        if not (shutil.which("wpctl") or shutil.which("pactl")):
+            add(card, label("Install wpctl or pactl for mixer controls."))
             return
         for name, dev in [
             ("Output", "@DEFAULT_AUDIO_SINK@"),

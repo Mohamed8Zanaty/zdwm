@@ -461,7 +461,7 @@ emeraldtoggle(const Arg *unused)
     time_t now;
     static const char *const command[] = {
         "/bin/sh", "-c",
-        "exec alacritty --config-file \"$ZDWM_GEN/alacritty.toml\" "
+        "exec alacritty "
         "--class ZanatyScratch,zanaty-scratch --title 'Emerald Scratchpad' "
         "-o window.dynamic_title=false -o font.size=12.0", NULL
     };
@@ -820,9 +820,8 @@ configurerequest(XEvent *e)
 	XWindowChanges wc;
 
 	if ((c = wintoclient(ev->window))) {
-		if (ev->value_mask & CWBorderWidth)
-			c->bw = ev->border_width;
-		else if (c->isfloating || !selmon->lt[selmon->sellt]->arrange) {
+		/* Managed borders belong to dwm, including zero width in fullscreen. */
+		if (!c->isfullscreen && (c->isfloating || !c->mon->lt[c->mon->sellt]->arrange)) {
 			m = c->mon;
 			if (ev->value_mask & CWX) {
 				c->oldx = c->x;
@@ -1095,7 +1094,7 @@ focus(Client *c)
 		detachstack(c);
 		attachstack(c);
 		grabbuttons(c, 1);
-		XSetWindowBorder(dpy, c->win, scheme[SchemeSel][ColBorder].pixel);
+		XSetWindowBorder(dpy, c->win, scheme[SchemeSel][ColBorder].pixel | 0xff000000UL);
 		setfocus(c);
 	} else {
 		XSetInputFocus(dpy, root, RevertToPointerRoot, CurrentTime);
@@ -1358,7 +1357,9 @@ manage(Window w, XWindowAttributes *wa)
 
 	wc.border_width = c->bw;
 	XConfigureWindow(dpy, w, CWBorderWidth, &wc);
-	XSetWindowBorder(dpy, w, scheme[SchemeNorm][ColBorder].pixel);
+	/* Xft allocates on the default RGB visual. Supply opaque alpha
+	 * for ARGB clients so wallpaper cannot bleed through the border. */
+	XSetWindowBorder(dpy, w, scheme[SchemeNorm][ColBorder].pixel | 0xff000000UL);
 	configure(c); /* propagates border_width, if size doesn't change */
 	updatewindowtype(c);
 	updatesizehints(c);
@@ -2070,7 +2071,7 @@ unfocus(Client *c, int setfocus)
 	if (!c)
 		return;
 	grabbuttons(c, 0);
-	XSetWindowBorder(dpy, c->win, scheme[SchemeNorm][ColBorder].pixel);
+	XSetWindowBorder(dpy, c->win, scheme[SchemeNorm][ColBorder].pixel | 0xff000000UL);
 	if (setfocus) {
 		XSetInputFocus(dpy, root, RevertToPointerRoot, CurrentTime);
 		XDeleteProperty(dpy, root, netatom[NetActiveWindow]);

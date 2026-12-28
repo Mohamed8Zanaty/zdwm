@@ -35,6 +35,14 @@ The exact checks live in [dependencies.py](../zdwm/dependencies.py) and [install
 - Picom, Dunst, xsettingsd, qt5ct, qt6ct, Papirus, CopyQ, Flameshot, NetworkManager, BlueZ, PipeWire, WirePlumber, brightnessctl and playerctl add integrations. Individual tools may also use GObject bindings, pavucontrol, numlockx, redshift or a power profile provider.
 - Select installed fonts in Appearance and Bar. Noto Sans, Noto Sans Arabic and a monospace Nerd Font are recommended. A symbols package alone does not install JetBrains Mono. Set your preferred applications if Dolphin, Firefox, VSCodium or mpv are absent.
 
+## Application settings
+
+Before applying changes, zdwm saves the prior bytes and permissions of affected application files under `$XDG_STATE_HOME/zdwm/applications/` (normally `~/.local/state/zdwm/applications/`). Keep these backups private. Uninstall restores files that still match the recorded versions and leaves subsequent outside edits alone.
+
+- Alacritty 0.17 uses the first active TOML configuration or an explicit configured path. The installer adds stable imports from `~/.config/zdwm/live/`, clears overlapping local color tables and enables live reload. Personal font, padding, window, key and shell settings retain precedence. The first migration can reformat TOML and remove comments. Symlink destinations are refused.
+- The installer replaces the recognized Zanaty Fastfetch block in `~/.bashrc` or adds a conditional hook. The two-line Zanaty Starship preset receives a named palette. Other prompt layouts and unmarked VSCodium settings stay untouched.
+- The Qt option connects the user qt5ct and qt6ct appearance sections. Known Emerald KDE color overrides are migrated while unrelated KDE preferences remain in place. GTK uses XSettings. The session publishes the matching light/dark preference through GSettings where writable and restores the previous preference on normal exit.
+
 ## Start a session
 
 The installer links `~/.local/bin/zdwm` and user desktop files. Add `~/.local/bin` to PATH in any external shell that cannot find it. The session prepares its own PATH. Repeated installation checks existing links and refuses conflicting files. Resolve reported conflicts manually after saving a copy.
@@ -59,7 +67,7 @@ If the existing login entry calls this checkout's `scripts/start-dwm.sh`, run `z
 
 1. Run `zdwm backup` and keep your source edits safe.
 2. Use `zdwm update` from a clean Git installation. This accepts a fast-forward only. If you moved the checkout, run `./install.sh --upgrade` there to register its location.
-3. Existing applications keep running. New C code or session startup choices load on the next login. There is no in-place restart command.
+3. Existing applications keep running. New C code or session startup choices load on the next login. There is no in-place restart command. During an upgrade from 2.0.0, use `~/.local/bin/zdwm settings` directly until the next normal login. That release pinned shortcuts and the GTK environment to the old session. Leave Fastfetch off until the new supervisor is running.
 4. For a bad desktop preference use `zdwm restore` or pass a snapshot filename from `~/.local/state/zdwm/history`. For a bad binary, run `./install.sh --rollback` in the checkout. The two operations are independent.
 
 ## Troubleshooting
@@ -69,7 +77,7 @@ If the existing login entry calls this checkout's `scripts/start-dwm.sh`, run `z
 | No session in the greeter | Check the shared entry and that the user CLI is executable. Try startx from a spare TTY with a working X setup. |
 | Login returns immediately | Read `~/.local/state/zdwm/session.log` locally. Run `zdwm doctor` from another session. Check D-Bus and the X server. |
 | Invalid configuration | Restore a known-good snapshot. For valid TOML with stale generated files, review `zdwm doctor --fix`. |
-| Wrong color or font | Check application overrides, toolkit plugins and installed font families. Reopen the affected application after changing the palette. |
+| Wrong color or font | Run `zdwm doctor --theme`. Review any application overrides or missing toolkit plugins in the report. |
 | Key does nothing | Check the command is installed and compare `zdwm shortcuts --list` with your XKB options and other global shortcuts. |
 | Missing audio, network or brightness | Check `wpctl status`, `nmcli device` and backlight access. Review service status and permissions before changing anything. |
 

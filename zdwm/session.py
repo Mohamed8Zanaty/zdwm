@@ -4,14 +4,16 @@ import contextlib
 import os
 import select
 import shutil
+import signal
 import socket
 import subprocess as sp
 import tempfile
 import time
 
-from .model import GEN, HOME, PAGES, ROOT, STATE, command, load, require
-from .render import wall
-from .store import apply, lock, revision
+from .audio import run as audio_probe
+from .model import DATA, GEN, HOME, PAGES, ROOT, STATE, command, load, require
+from .render import palette, rgb, wall
+from .store import apply, lock, revision, write
 
 
 def run(*args, timeout=8):
@@ -23,8 +25,7 @@ def run(*args, timeout=8):
 def running(name):
     return (
         shutil.which("pgrep")
-        and sp.call(["pgrep", "-u", str(os.getuid()), "-x", name], stdout=sp.DEVNULL)
-        == 0
+        and sp.call(["pgrep", "-u", str(os.getuid()), "-x", name], stdout=sp.DEVNULL) == 0
     )
 
 
@@ -50,6 +51,8 @@ def keyboard(c):
 
 
 def environment(c):
+    # Use stable launch paths across upgrades. The supervisor itself stays pinned.
+    base = DATA / "current" if (DATA / "current").resolve() == ROOT else ROOT
     os.environ.update(
         XDG_CURRENT_DESKTOP="dwm",
         XDG_SESSION_DESKTOP="zdwm",
@@ -66,18 +69,24 @@ def environment(c):
         (
             "PATH",
             "/usr/local/bin:/usr/bin",
-            [ROOT / "bin", ROOT / "scripts", HOME / ".local/bin"],
+            [base / "bin", base / "scripts", HOME / ".local/bin"],
         ),
         ("XDG_DATA_DIRS", "/usr/local/share:/usr/share", [GEN / "share"]),
         ("XDG_CONFIG_DIRS", "/etc/xdg", [GEN / "xdg"]),
     ]:
         os.environ[key] = ":".join(
-            dict.fromkeys(
-                [*map(str, head), *filter(None, os.getenv(key, default).split(":"))]
-            )
+            dict.fromkeys([*map(str, head), *filter(None, os.getenv(key, default).split(":"))])
         )
+    # GTK_THEME pins the name and prevents XSettings theme changes.
+    if c["gtk_theme"] or os.getenv("GTK_THEME") in ("EmeraldMidnight", "EmeraldFirefox", "zdwm"):
+        os.environ.pop("GTK_THEME", None)
     if c["gtk_theme"]:
-        os.environ["GTK_THEME"] = "zdwm"
+        os.environ["GTK2_RC_FILES"] = os.pathsep.join(
+            [
+                os.getenv("GTK2_RC_FILES", "/etc/gtk-2.0/gtkrc:" + str(HOME / ".gtkrc-2.0")),
+                str(GEN / "gtkrc"),
+            ]
+        )
     if c["qt_theme"]:
         os.environ.update(QT_QPA_PLATFORMTHEME="qt5ct", QT_STYLE_OVERRIDE="Fusion")
     os.environ["TERMINAL"] = command(c["terminal"])[0]
@@ -103,6 +112,8 @@ class Session:
         self.delayed = []
         self.launched = []
         self.log = None
+        self.audio_check = None
+        self.prior_scheme = None
 
     def start(self, name, *args, optional=False, owned=True):
         if optional and not shutil.which(str(args[0])):
@@ -118,12 +129,33 @@ class Session:
     def compositor(self, c):
         stop(self.children.pop("picom", None))
         if c["picom"] and not self.preview:
-            p = self.start(
-                "picom", "picom", "--config", GEN / "picom.conf", optional=True
-            )
+            p = self.start("picom", "picom", "--config", GEN / "picom.conf", optional=True)
             if p:
                 time.sleep(0.25)
                 require(p.poll() is None, "Picom did not start. See the session log.")
+
+    def color_scheme(self, c):
+        """Publish the OS light/dark preference for Firefox and Libadwaita."""
+        if not shutil.which("gsettings"):
+            return
+        key = ("org.gnome.desktop.interface", "color-scheme")
+        if self.prior_scheme is None:
+            if (
+                not c["gtk_theme"]
+                or sp.run(
+                    ["gsettings", "writable", *key], capture_output=True, timeout=3
+                ).stdout.strip()
+                != b"true"
+            ):
+                return
+            self.prior_scheme = run("gsettings", "get", *key).strip()
+            write(STATE / "previous-color-scheme", self.prior_scheme)
+        light = sum(rgb(palette(c)["background"])) > 400
+        wanted = "prefer-light" if light else "prefer-dark"
+        if not c["gtk_theme"]:
+            wanted = self.prior_scheme
+        if run("gsettings", "get", *key).strip().strip("'") != wanted.strip("'"):
+            run("gsettings", "set", *key, wanted)
 
     def desktop(self, c, previous=None):
         def changed(*keys):
@@ -155,16 +187,18 @@ class Session:
             "accent",
             "mode",
         ):
-            if "settings" in self.children:
-                stop(self.children.pop("settings"))
-            self.start(
-                "settings", "xsettingsd", "-c", GEN / "xsettingsd.conf", optional=True
-            )
-        if (
-            c["dunst"]
-            and "dunst" in self.children
-            and self.children["dunst"].poll() is None
-        ):
+            self.color_scheme(c)
+            settings = self.children.get("settings")
+            if settings and settings.poll() is None:
+                settings.send_signal(signal.SIGHUP)
+            else:
+                settings = self.start(
+                    "settings", "xsettingsd", "-c", GEN / "xsettingsd.conf", optional=True
+                )
+            if settings:
+                time.sleep(0.08)
+                require(settings.poll() is None, "xsettingsd failed. See session.log")
+        if c["dunst"] and "dunst" in self.children and self.children["dunst"].poll() is None:
             if previous is not None and changed(
                 "theme",
                 "mode",
@@ -196,12 +230,35 @@ class Session:
             time.sleep(0.05)
         raise RuntimeError("No window manager acknowledgement")
 
+    def audio(self):
+        # A detached "pipewire -c pipewire-pulse.conf" has the same comm
+        # as the core server. Probe the socket before starting anything.
+        if not (audio_probe("wpctl", "status") or audio_probe("pw-cli", "info", "0")):
+            if audio_probe("pactl", "info"):
+                return
+            self.start("audio", "pipewire", optional=True)
+        # Void normally starts both through context.exec. Give that a chance
+        # before filling in missing services on installations without drop-ins.
+        self.audio_check = time.monotonic() + 3
+
+    def audio_helpers(self):
+        if not self.audio_check or time.monotonic() < self.audio_check:
+            return
+        self.audio_check = None
+        status = audio_probe("wpctl", "status")
+        if not status:
+            return
+        if "WirePlumber" not in status and not running("wireplumber"):
+            self.start("policy", "wireplumber", optional=True)
+        if shutil.which("pactl") and not audio_probe("pactl", "info"):
+            self.start("pulse", "pipewire-pulse", optional=True)
+
     def startup(self):
         c = self.c
         if self.preview:
             return
-        if c["pipewire"] and not running("pipewire"):
-            self.start("audio", "pipewire", optional=True)
+        if c["pipewire"]:
+            self.audio()
         if c["copyq"] and not running("copyq"):
             self.start("copyq", "copyq", optional=True)
         if c["dunst"] and not running("dunst"):
@@ -249,22 +306,19 @@ class Session:
                 if revision() in run("xprop", "-root", "_ZDWM_REVISION"):
                     break
                 time.sleep(0.05)
-            require(
-                wm.poll() is None, "Window manager failed to start. See session.log"
-            )
+            require(wm.poll() is None, "Window manager failed to start. See session.log")
             self.startup()
             try:
                 self.desktop(self.c)
             except (ValueError, OSError, sp.SubprocessError) as e:
                 print(e, file=self.log, flush=True)
             while wm.poll() is None:
+                self.audio_helpers()
                 # Reap finished applications without taking ownership of their lifetime.
                 self.launched = [p for p in self.launched if p.poll() is None]
                 for name, child in tuple(self.children.items()):
                     if name != "wm" and child.poll() is not None:
-                        print(
-                            name, "exited", child.returncode, file=self.log, flush=True
-                        )
+                        print(name, "exited", child.returncode, file=self.log, flush=True)
                         del self.children[name]
                 while self.delayed and self.delayed[0][0] <= time.monotonic():
                     _, args = self.delayed.pop(0)
@@ -290,7 +344,14 @@ class Session:
                             conn.sendall(str(e).encode()[:4000])
             return wm.returncode
         finally:
-            for child in reversed(self.children.values()):
+            if self.prior_scheme is not None:
+                with contextlib.suppress(OSError, ValueError, sp.SubprocessError):
+                    self.color_scheme(dict(self.c, gtk_theme=False))
+            for name, child in reversed(self.children.items()):
+                if name == "audio" and child.poll() is None:
+                    # Include only the helpers spawned in our own new process group.
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(child.pid, signal.SIGTERM)
                 stop(child)
 
 
@@ -323,9 +384,7 @@ def start_session(preview):
     environment(c)
     os.chdir(HOME)
     with (
-        tempfile.TemporaryDirectory(
-            dir=os.getenv("XDG_RUNTIME_DIR"), prefix="zdwm-"
-        ) as folder,
+        tempfile.TemporaryDirectory(dir=os.getenv("XDG_RUNTIME_DIR"), prefix="zdwm-") as folder,
         socket.socket(socket.AF_UNIX) as sock,
         (STATE / "session.log").open("a") as log,
     ):

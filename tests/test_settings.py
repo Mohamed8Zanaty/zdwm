@@ -25,6 +25,7 @@ class Settings(unittest.TestCase):
         self.gen = self.cfg / "generated"
         for module in (model, store, render):
             for k, v in dict(
+                HOME=home,
                 CONFIG=self.cfg,
                 STATE=self.state,
                 PROFILES=self.cfg / "profiles",

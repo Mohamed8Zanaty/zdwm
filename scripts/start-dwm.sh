@@ -13,7 +13,7 @@ export XDG_CURRENT_DESKTOP=dwm
 export XDG_SESSION_DESKTOP=dwm
 export XDG_SESSION_TYPE=x11
 
-# Emerald Midnight toolkit settings
+# Explicit legacy fallback only. Never export these values in zdwm.
 export XDG_DATA_DIRS="$ROOT/config/emerald-midnight/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 export QT_QPA_PLATFORMTHEME=qt5ct
 export QT_STYLE_OVERRIDE=Fusion

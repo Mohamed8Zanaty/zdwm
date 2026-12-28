@@ -116,7 +116,7 @@ def wm(c, p, revision):
 
 def terminal(c, p):
     if c["terminal_theme"] != "Follow desktop":
-        p = PALETTES[c["terminal_theme"]]
+        p = palette(dict(c, theme=c["terminal_theme"], mode="Automatic", accent=""))
     t = tomllib.loads((ROOT / "config/alacritty/alacritty.toml").read_text())
     t["window"].update(
         padding=dict(x=c["terminal_padding"], y=c["terminal_padding"]), opacity=c["opacity"] / 100
@@ -127,11 +127,22 @@ def terminal(c, p):
     t["cursor"]["style"]["shape"] = c["cursor_shape"]
     t["scrolling"]["history"] = c["scrollback"]
     names = "black red green yellow blue magenta cyan white".split()
+    t["general"] = dict(live_config_reload=True)
+    fg = c["terminal_fg"] or p["text"]
+    bg = c["terminal_bg"] or p["background"]
+    accent = dict(foreground=p["on_accent"], background=p["primary"])
+    selected = dict(foreground=p["text"], background=p["selection"])
     t["colors"] = dict(
         primary=dict(
-            background=c["terminal_bg"] or p["background"], foreground=c["terminal_fg"] or p["text"]
+            background=bg, foreground=fg, dim_foreground=blend(fg, bg, 0.22), bright_foreground=fg
         ),
-        cursor=dict(text=p["background"], cursor=p["primary"]),
+        cursor=dict(text=p["on_accent"], cursor=p["primary"]),
+        vi_mode_cursor=dict(text=p["background"], cursor=p["secondary"]),
+        search=dict(matches=selected, focused_match=accent),
+        hints=dict(start=accent, end=selected),
+        line_indicator=selected,
+        footer_bar=selected,
+        dim=dict(zip(names, [blend(col, bg, 0.2) for col in p["ansi"][:8]])),
         selection=dict(background=p["selection"], text=p["text"]),
         normal=dict(zip(names, p["ansi"][:8])),
         bright=dict(zip(names, p["ansi"][8:])),
@@ -192,7 +203,8 @@ format = "<b>%s</b>\\n%b"''',
 
 def compositor(c, p):
     opts = {
-        "backend": "xrender",
+        # Picom 13 GLX rounds both edges of an X11 border. XRender only masks the outside.
+        "backend": "glx" if c["corners"] else "xrender",
         "vsync": True,
         "corner-radius": c["corners"],
         "shadow": c["shadows"],
@@ -228,6 +240,31 @@ def compositor(c, p):
     )
 
 
+def kde_colors(p):
+    groups = []
+    for name in ("Button", "Complementary", "Header", "Selection", "Tooltip", "View", "Window"):
+        background = {"View": "background", "Selection": "selection", "Button": "elevated"}.get(
+            name, "surface"
+        )
+        roles = dict(
+            BackgroundNormal=background,
+            BackgroundAlternate="elevated",
+            ForegroundNormal="text",
+            ForegroundActive="primary",
+            ForegroundInactive="muted",
+            ForegroundLink="info",
+            ForegroundVisited="secondary",
+            ForegroundNegative="error",
+            ForegroundPositive="success",
+            ForegroundNeutral="warning",
+            DecorationFocus="focus",
+            DecorationHover="secondary",
+        )
+        groups.append(f"[Colors:{name}]")
+        groups.extend(key + "=" + ",".join(map(str, rgb(p[role]))) for key, role in roles.items())
+    return "\n".join(groups) + "\n"
+
+
 def toolkit(c, p):
     light = sum(rgb(p["background"])) > 400
     source = (
@@ -244,14 +281,34 @@ def toolkit(c, p):
         "color:" + p["background"] + "; border-color:" + p["primary"],
         "color:" + p["on_accent"] + "; border-color:" + p["primary"],
     )
+    css = css.replace("accent_fg_color " + p["background"], "accent_fg_color " + p["on_accent"])
+    css = css.replace("color:#ffffff", "color:" + p["background"])
     if light:
         css = css.replace("gtk-dark.css", "gtk.css")
+    # XSettings clients reload on a name change. Keep the static alias for
+    # applications inherited from a pre-2.0.1 session.
+    import hashlib
+
+    name = "zdwm-" + hashlib.sha256(css.encode()).hexdigest()[:12]
     files = {}
     for v in (3, 4):
         body = css if v == 3 else css.partition("\n")[2]
         for filename in ("gtk.css", "gtk-dark.css"):
-            files[f"share/themes/zdwm/gtk-{v}.0/{filename}"] = body
-    files["xsettingsd.conf"] = f'''Net/ThemeName "{"zdwm" if c["gtk_theme"] else "Adwaita"}"
+            for alias in ("zdwm", name):
+                files[f"share/themes/{alias}/gtk-{v}.0/{filename}"] = body
+    files["gtkrc"] = f"""style "zdwm" {{
+    bg[NORMAL] = "{p["surface"]}"
+    fg[NORMAL] = "{p["text"]}"
+    base[NORMAL] = "{p["background"]}"
+    text[NORMAL] = "{p["text"]}"
+    base[SELECTED] = "{p["selection"]}"
+    text[SELECTED] = "{p["text"]}"
+    bg[SELECTED] = "{p["selection"]}"
+    fg[SELECTED] = "{p["text"]}"
+}}
+class "*" style "zdwm"
+"""
+    files["xsettingsd.conf"] = f'''Net/ThemeName "{name if c["gtk_theme"] else "Adwaita"}"
 Net/IconThemeName "{c["icons"]}"
 Gtk/FontName "{c["font"]} {c["font_size"]}"
 Gtk/CursorThemeName "{c["cursor"]}"
@@ -276,6 +333,9 @@ Xft/DPI {c["dpi"] * 1024}
         + "\n"
         for state in ["active", "inactive", "disabled"]
     )
+    if c["qt_theme"]:
+        files["xdg/kdeglobals"] = kde_colors(p)
+        files[f"{name}.conf"] = files["palette.conf"]
     # Session defaults sit below the user's own mimeapps.list in XDG lookup.
     mime = ["[Default Applications]"]
     for key, types in {
@@ -293,7 +353,7 @@ Xft/DPI {c["dpi"] * 1024}
         files[f"xdg/{ct}/{ct}.conf"] = f'''[Appearance]
 style=Fusion
 custom_palette=true
-color_scheme_path={GEN}/palette.conf
+color_scheme_path={GEN}/{name}.conf
 icon_theme={c["icons"]}
 [Fonts]
 general="{c["font"]},{c["font_size"]},-1,5,50,0,0,0,0,0"
@@ -365,5 +425,16 @@ def render(c, revision):
         all(re.fullmatch(r"#[0-9A-Fa-f]{6}", v) for k, v in p.items() if k != "ansi"),
         "Invalid palette",
     )
-    tomllib.loads(files["alacritty.toml"])
+    terminal_data = tomllib.loads(files["alacritty.toml"])
+    files["colors.toml"] = tomli_w.dumps({"colors": terminal_data.pop("colors")})
+    files["terminal.toml"] = tomli_w.dumps(terminal_data)
+    if c["fastfetch"]:
+        files["fastfetch.enabled"] = "1\n"
+    for key, text in files.items():
+        if key.endswith(".toml"):
+            tomllib.loads(text)
+        if key.endswith((".json", ".jsonc")):
+            json.loads(text)
+        if key.endswith(".conf") and key.startswith(("palette", "xdg/qt")):
+            configparser.ConfigParser(interpolation=None).read_string(text)
     return files

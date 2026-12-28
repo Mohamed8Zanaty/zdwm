@@ -159,7 +159,7 @@ reloadprefs(void)
         for(c=m->clients;c;c=c->next) {
             if(c->isfullscreen) c->oldbw=prefs.border;
             else XSetWindowBorderWidth(dpy,c->win,c->bw=prefs.border);
-            XSetWindowBorder(dpy,c->win,scheme[c==selmon->sel][ColBorder].pixel);
+            XSetWindowBorder(dpy,c->win,scheme[c==selmon->sel][ColBorder].pixel | 0xff000000UL);
             grabbuttons(c,c==selmon->sel);
         }
     }

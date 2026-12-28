@@ -20,7 +20,7 @@ cd zdwm
 
 Review the XBPS package prompt and accept the optional system session entry if your display manager needs it. Choose **zdwm** at your next login and press **Super+C**. For startx, use `exec "$HOME/.local/bin/zdwm" session` as the final command in your X startup script.
 
-Try `./install.sh --dry-run` first to inspect dependencies. Use `--minimal` for the CLI desktop, `--with-control-center` to include the editor or `--full` to offer optional integrations. [Installation, migration and recovery](docs/install.md)
+The installer [backs up and connects application settings](docs/install.md#application-settings) including Bash, Alacritty and enabled toolkits. Try `./install.sh --dry-run` first to inspect dependencies. Use `--minimal` for the CLI desktop, `--with-control-center` to include the editor or `--full` to offer optional integrations. [Installation, migration and recovery](docs/install.md)
 
 ![zdwm on X11 with the Appearance editor, Emerald Midnight wallpaper and compact bar](docs/screenshots/desktop.png)
 
@@ -29,6 +29,8 @@ Try `./install.sh --dry-run` first to inspect dependencies. Use `--minimal` for 
 - Tile, float or maximize a stack in monocle. Set per-workspace layouts and window rules, or leave every new application on the current workspace.
 - Keep workspace 1, the selected workspace and occupied workspaces in view. Rounded numbered indicators hide the remaining empty spaces.
 - Switch between English and Egyptian Arabic with Alt+Shift. The bar uses Pango for mixed-direction titles.
+- Follow the default audio output in the bar. Scroll for volume or right-click to mute.
+- Open Bash directly at the prompt. Turn on **Show Fastfetch on startup** in Terminal to opt in.
 - Search settings with Ctrl+K. Preview a theme, review the changes and apply them without rebuilding dwm.
 - Save named profiles and restore earlier settings from automatic snapshots. Use native tools for PipeWire, NetworkManager, BlueZ, XBPS and runit status.
 
@@ -51,6 +53,7 @@ zdwm settings Appearance
 zdwm theme list
 zdwm theme apply arctic-frost
 zdwm theme previous
+zdwm doctor --theme
 ```
 
 Choose a theme to load its wallpaper, automatic color mode and accent. Change individual overrides after choosing. Applications can retain their own color preferences. [Themes, profiles and configuration](docs/guide.md)

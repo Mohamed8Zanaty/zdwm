@@ -156,7 +156,8 @@ PAGES = {
             cursor_shape=["Beam", "Block", "Underline"],
             scrollback=(10000, 0, 100000),
         ),
-        "Bash · managed terminal only": dict(
+        "Bash": dict(
+            fastfetch=False,
             prompt=["Existing", "Compact", "Directory"],
             history=["Existing", "Ignore duplicates", "Append"],
         ),

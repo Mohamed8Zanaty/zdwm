@@ -22,6 +22,7 @@ REQUIRED = {
 OPTIONAL = {
     "xsettingsd": "xsettingsd",
     "xinput": "xinput",
+    "pactl": "pulseaudio-utils",
     "wpctl": "wireplumber",
     "pipewire": "pipewire",
     "nmcli": "NetworkManager",

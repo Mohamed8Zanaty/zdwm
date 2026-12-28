@@ -8,7 +8,9 @@
 2. [The store](../zdwm/store.py) checks types, ranges, key conflicts, paths and the revision observed by the caller. Writers take a per-user flock. Snapshots use private permissions.
 3. [The renderer](../zdwm/render.py) combines the model and [palettes](../themes/palettes.toml). It builds a new directory of data files and checks generated formats. A symlink switch publishes the set. The preferences file is replaced separately. An interrupted write can leave a mismatch that Doctor detects.
 4. A private Unix socket lets the [session](../zdwm/session.py) apply affected integrations. The X11 root property wakes dwm. [The C reader](../dwm/runtime.h) parses the private settings projection into a temporary structure, updates the display and acknowledges the revision. An ordinary reload failure restores the prior files and requests a compensating reload. External hardware and independent applications have their own state.
-5. The bar reads a compact status value on X11. The Python process samples selected modules and checks the generated status settings. The manager handles tag drawing, previews and input.
+5. [Application integrations](../zdwm/integrations.py) plan changes before publication. Stable Alacritty paths survive render-directory switches. The store checks for concurrent edits, backs up changed files and reverses writes on failure. A palette-specific GTK theme name and Qt scheme filename notify clients that cache by path.
+6. The Python status process publishes a compact X11 root property. [Audio](../zdwm/audio.py) reads wpctl with a pactl fallback. A Pulse subscription or native PipeWire node and metadata monitors wake just the volume block. The manager handles tag drawing, previews and input.
+7. dwm reserves border geometry and writes opaque X11 border pixels. Picom 13 GLX follows both the inner and outer edge of each rounded border. XRender clips the outer edge alone. Fullscreen has zero border width and an explicit compositor exclusion.
 
 ## Binding and build boundaries
 

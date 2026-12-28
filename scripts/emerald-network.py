@@ -177,7 +177,7 @@ def main():
         else:
             cmd = ["alacritty", "--title", "Emerald Wi-Fi"]
             cfg = Path(os.getenv("ZDWM_GEN", ROOT / "config/alacritty")) / "alacritty.toml"
-            if cfg.is_file():
+            if "ZDWM_GEN" not in os.environ and cfg.is_file():
                 cmd += ["--config-file", str(cfg)]
             sp.run(cmd + ["-e", sys.executable, str(SELF), "--connect", dev, action], check=True)
             return

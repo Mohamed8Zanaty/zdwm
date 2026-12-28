@@ -11,7 +11,7 @@ import subprocess as sp
 import time
 from pathlib import Path
 
-from . import VERSION
+from . import VERSION, audio
 from .dependencies import OPTIONAL, REQUIRED
 from .model import CONFIG, DATA, HOME, ROOT, load, require
 from .render import wall
@@ -120,7 +120,7 @@ def metrics():
     disk = shutil.disk_usage(HOME)
     battery, status = bar["supply"]()
     light = bar["light"]()
-    volume = probe("wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@")
+    volume = audio.volume()
     connection = probe("nmcli", "-t", "-f", "NAME,TYPE", "connection", "show", "--active")
     up = int(float(Path("/proc/uptime").read_text().split()[0])) // 60
     count = len(probe("xbps-query", "-l").splitlines())
@@ -133,7 +133,7 @@ def metrics():
             (s.rsplit(":", 1)[0] for s in connection.splitlines() if not s.endswith(":loopback")),
             "Offline" if connection else "Unavailable",
         ),
-        "Sound": volume.removeprefix("Volume: ") or "Unavailable",
+        "Sound": audio.label(volume, False)[1:] if volume else "Unavailable",
         "Keyboard": bar["keyboard"]() if os.environ.get("DISPLAY") else "No X11",
         "Uptime": f"{up // 60} h {up % 60} min",
         "Packages": str(count or "Unavailable"),
@@ -207,3 +207,90 @@ def largest():
         reverse=True,
     )
     return "\n".join(f"{size / 1048576:7.1f} MiB   {name}" for size, name in rows[:25])
+
+
+def on_display(name):
+    marker = ("DISPLAY=" + os.getenv("DISPLAY", "")).encode()
+    for pid in probe("pgrep", "-x", "-u", str(os.getuid()), name).splitlines():
+        try:
+            if marker in Path("/proc", pid, "environ").read_bytes().split(b"\0"):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def theme_report():
+    """Compare the active projections, application entry points and available live probes."""
+    from . import integrations, store
+    from .model import GEN
+    from .render import palette, render, rgb
+
+    c = load()
+    rev = store.revision()
+    files = render(c, rev)
+    failed = []
+    verified = []
+    notes = [c["theme"].replace("-", " ").title()]
+    if not wall(c).is_file():
+        failed.append("Missing wallpaper " + str(wall(c)))
+    for key, expected in files.items():
+        target = GEN / key
+        if not target.is_file() or target.read_text() != expected:
+            failed.append(f"Missing or stale · {target}")
+    if (GEN / "fastfetch.enabled").is_file() != c["fastfetch"]:
+        failed.append("Fastfetch startup flag differs")
+    if not failed:
+        verified.extend(["dwm palette", "bar", "wallpaper", "Rofi/dmenu", "lock", "OSD"])
+    plan = integrations.plan(c, files)
+    if not plan.files:
+        verified.extend(plan.configured)
+    for path in plan.files:
+        failed.append(f"Application configuration differs · {path}")
+    if integrations.sockets() and integrations.supports_ipc():
+        errors = integrations.terminal_errors(files)
+        failed.extend(errors)
+        if not errors:
+            verified.append("Alacritty live colors")
+    if os.getenv("ZDWM_SOCKET"):
+        if rev in probe("xprop", "-root", "_ZDWM_REVISION"):
+            verified.append("dwm live revision")
+        else:
+            failed.append("dwm has not acknowledged " + rev[:10])
+        if c["gtk_theme"] and shutil.which("dump_xsettings"):
+            settings = probe("dump_xsettings")
+            if settings and files["xsettingsd.conf"].splitlines()[0] not in settings:
+                failed.append("XSettings reports a different GTK theme")
+            elif settings:
+                verified.append("XSettings")
+            else:
+                plan.unsupported.append("XSettings inactive")
+        if c["gtk_theme"] and not os.getenv("GTK_THEME"):
+            wanted = "prefer-light" if sum(rgb(palette(c)["background"])) > 400 else "prefer-dark"
+            scheme = probe("gsettings", "get", "org.gnome.desktop.interface", "color-scheme")
+            if scheme.strip("'") == wanted:
+                verified.append("OS " + wanted)
+            elif scheme:
+                plan.unsupported.append("OS preference is " + scheme)
+            else:
+                plan.unsupported.append("OS color scheme")
+        for name in ("dunst", "picom"):
+            if c[name]:
+                if on_display(name):
+                    verified.append(name + " running")
+                else:
+                    plan.unsupported.append(name + " inactive")
+    else:
+        notes.append("Session changes pending login")
+    notes.append("Verified · " + ", ".join(verified))
+    notes.append("Alacritty · " + str(integrations.alacritty_path(c)))
+    if c["gtk_theme"] and os.getenv("GTK_THEME"):
+        notes.append("Next session · inherited GTK_THEME override")
+    if c["gtk_theme"]:
+        notes.append("Firefox and Libadwaita · OS light/dark preference only")
+    if plan.reopen:
+        notes.append("Reopen · " + ", ".join(plan.reopen))
+    if plan.unsupported:
+        notes.append("Unavailable · " + ", ".join(plan.unsupported))
+    notes.extend("Failed · " + error for error in failed)
+    return failed, notes

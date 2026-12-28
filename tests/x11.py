@@ -7,9 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-assert os.environ["XDG_CURRENT_DESKTOP"] == "test" and os.environ["HOME"].endswith(
-    "/demo home"
-)
+assert os.environ["XDG_CURRENT_DESKTOP"] == "test" and os.environ["HOME"].endswith("/demo home")
 root = Path.home() / ".local/share/zdwm/current"
 sys.path.insert(0, str(root.resolve()))
 import runpy
@@ -18,7 +16,7 @@ from PySide6.QtCore import QThreadPool
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication, QPushButton
 
-from zdwm import store
+from zdwm import integrations, render, store
 from zdwm.gui import PATHS, Center
 from zdwm.model import GEN, THEMES, load
 
@@ -84,6 +82,57 @@ def shot(name):
 def active(x):
     image = screen.grabWindow(0).toImage()
     return image.pixelColor(x, 6).name()
+
+
+def terminal_themes():
+    """Check a real, already-running terminal and Picom pixels after every change."""
+    cfg = load()
+    cfg.update(smart_gaps=False, fade=False, opacity=100)
+    store.apply(cfg)
+    term = sp.Popen(["alacritty", "-e", "sleep", "180"])
+    try:
+        until(lambda: integrations.sockets())
+        for name in [*THEMES, THEMES[0]]:
+            call("zdwm", "theme", "apply", name)
+            wait(0.35)
+            assert not integrations.terminal_errors(render.render(load(), store.revision()))
+            assert term.poll() is None
+            p = render.PALETTES[name]
+            assert active(20) == p["selection"].lower()
+            # Start after the client has painted. Xvfb has no vblank or GPU
+            # texture updates, so take one composited frame per palette.
+            comp = sp.Popen(["picom", "--no-vsync", "--config", GEN / "picom.conf"])
+            try:
+                wait(0.55)
+                assert comp.poll() is None
+                shot("terminal-" + name)
+                frame = screen.grabWindow(0).toImage()
+
+                def check(x, y, expected, frame=frame):
+                    color = frame.pixelColor(x, y).getRgb()[:3]
+                    assert max(abs(i - j) for i, j in zip(color, render.rgb(expected))) < 22, (
+                        x,
+                        y,
+                        color,
+                        expected,
+                    )
+
+                check(130, 100, p["background"])
+                for x in (14, frame.width() - 15):
+                    for y in (46, frame.height() - 15):
+                        check(x, y, p["focus"])
+            finally:
+                comp.terminate()
+                comp.wait(timeout=5)
+            key("super+ctrl+f")
+            frame = screen.grabWindow(0).toImage()
+            assert frame.pixelColor(0, 0).name() == p["background"].lower()
+            key("super+ctrl+f")
+            key("super+2")
+            key("super+1")
+    finally:
+        term.terminate()
+        term.wait(timeout=5)
 
 
 def test():
@@ -209,13 +258,10 @@ def test():
     assert active(20) != "#f6d7b8"
     key("super+y")
     assert active(20) == "#f6d7b8"
-    assert (
-        "launcher"
-        not in call("rofi", "-theme", GEN / "launcher.rasi", "-dump-theme")[:10]
-    )
+    assert "launcher" not in call("rofi", "-theme", GEN / "launcher.rasi", "-dump-theme")[:10]
     for args in [
         ["dunst", "-config", GEN / "dunstrc"],
-        ["picom", "--config", GEN / "picom.conf"],
+        ["picom", "--no-vsync", "--config", GEN / "picom.conf"],
         ["xsettingsd", "-c", GEN / "xsettingsd.conf"],
     ]:
         p = sp.Popen(args, stderr=sp.PIPE, text=True)
@@ -233,6 +279,7 @@ def test():
         assert alive and "ERROR" not in log and "will have no effect" not in log, log
     log = call("alacritty", "--config-file", GEN / "alacritty.toml", "-e", "/bin/true")
     assert "ERROR" not in log, log
+    terminal_themes()
     print(size, "15 pages, XKB, workspace clicks and hot reload passed", flush=True)
 
 
