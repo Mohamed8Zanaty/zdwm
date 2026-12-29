@@ -1,6 +1,7 @@
 REQUIRED = {
     "pgrep": "procps-ng",
     "fc-list": "fontconfig",
+    "fc-match": "fontconfig",
     "gio": "glib",
     "pkg-config": "pkg-config",
     "cc": "gcc",

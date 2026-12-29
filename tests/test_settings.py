@@ -1,5 +1,6 @@
 """Run under unittest. Never edit the developer's real configuration."""
 
+import json
 import os
 import runpy
 import subprocess
@@ -11,7 +12,7 @@ from unittest.mock import patch
 
 import tomli_w
 
-from zdwm import bindings, model, render, store, system
+from zdwm import bindings, model, render, store, system, typography
 
 
 class Settings(unittest.TestCase):
@@ -84,6 +85,60 @@ class Settings(unittest.TestCase):
         store.apply(model.load(previous), repair=True)
         self.assertEqual(store.revision(), rev)
 
+    def test_popup_fonts(self):
+        cfg = model.defaults()
+        self.assertEqual(cfg["popup_font"], "JetBrains Mono")
+        for available, expected in [
+            ({"JetBrains Mono", "Fira Code"}, "JetBrains Mono"),
+            ({"JetBrainsMono Nerd Font"}, "JetBrainsMono Nerd Font"),
+            ({"Fira Code"}, "Fira Code"),
+            (set(), "monospace"),
+        ]:
+            with patch.object(typography, "installed", return_value=available):
+                fonts = typography.resolve(cfg)
+                self.assertEqual(fonts["families"][0], expected)
+                self.assertIn(cfg["arabic_font"], fonts["families"])
+                self.assertIn("JetBrainsMono Nerd Font", fonts["families"])
+                self.assertEqual(fonts["title"], dict(weight="SemiBold", px=17))
+                self.assertEqual(fonts["button"], dict(weight="Medium", px=15))
+                self.assertEqual(fonts["body"], dict(weight="Regular", px=15))
+                self.assertEqual(fonts["secondary"], dict(weight="Regular", px=13))
+        for dpi, size, pixels in [(72, 9, 12), (144, 11, 22), (240, 15, 24)]:
+            fonts = typography.resolve(dict(cfg, popup_size=size, dpi=dpi))
+            self.assertEqual(fonts["body"]["px"], pixels)
+
+    @patch.object(typography, "installed", return_value={"JetBrains Mono", "Fira Code"})
+    def test_popup_preferences_survive_themes(self, _installed):
+        store.apply({})
+        self.assertFalse(typography.CONTROLS.keys() & tomllib.loads(self.file.read_text()).keys())
+        cfg = model.load()
+        custom = dict(popup_font="Fira Code", popup_size=12, popup_weight="Medium")
+        original = render.render(cfg, "test")
+        cfg.update(custom)
+        edited = render.render(cfg, "test")
+        self.assertEqual(
+            {k for k in original if original[k] != edited[k]},
+            {"launcher.rasi", "status.json", "dunstrc"},
+        )
+        for theme in [*model.THEMES, model.THEMES[0]]:
+            store.apply(dict(cfg, theme=theme))
+            cfg = model.load()
+            self.assertEqual({k: cfg[k] for k in custom}, custom)
+            fonts = json.loads((self.gen / "status.json").read_text())["typography"]
+            self.assertEqual(fonts["families"][0], "Fira Code")
+            self.assertEqual(fonts["body"], dict(weight="Medium", px=16))
+            for role in typography.ROLES:
+                self.assertIn(
+                    typography.description(fonts, role), (self.gen / "launcher.rasi").read_text()
+                )
+            dunst = (self.gen / "dunstrc").read_text()
+            self.assertIn("font = Noto Sans 10", dunst)
+            self.assertIn("[zdwm-status]\nappname = Emerald", dunst)
+            self.assertIn(typography.description(fonts, "body"), dunst)
+            self.assertIn(
+                'font.normal.family="Fira Code"', typography.terminal_options({"typography": fonts})
+            )
+
     def test_profiles(self):
         cfg = model.validate(
             {
@@ -122,6 +177,9 @@ class Settings(unittest.TestCase):
             {"clock": "%n"},
             {"labels": "1"},
             {"font": "foo\nbar"},
+            {"popup_font": "Bad' font"},
+            {"popup_size": 16},
+            {"popup_weight": "Unknown"},
             {"custom": [dict(key="Super+f", command="echo")]},
             {"startup": [dict(command="picom", enabled=True, delay=0)]},
             {"bindings": {"Control Center": "Ctrl+Alt+F2"}},

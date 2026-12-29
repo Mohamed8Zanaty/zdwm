@@ -205,6 +205,9 @@ class Session:
                 "accent",
                 "bar_height",
                 "font_size",
+                "dpi",
+                "arabic_font",
+                *PAGES["Appearance"]["Typography"],
                 *section("Notifications"),
             ):
                 run("dunstctl", "reload", GEN / "dunstrc")

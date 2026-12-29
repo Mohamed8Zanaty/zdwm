@@ -15,12 +15,14 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from zdwm import audio as mixer  # noqa: E402
+from zdwm.typography import description, runtime_fonts  # noqa: E402
 
 ACTIONS = "vol-up vol-down mute mic bright-up bright-down".split()
 
 settings = {}
 if "ZDWM_GEN" in os.environ:
     settings = json.loads((Path(os.environ["ZDWM_GEN"]) / "status.json").read_text())
+fonts = runtime_fonts(settings)
 Int, P, S, F = c.c_int, c.c_void_p, c.c_char_p, c.c_double
 
 
@@ -32,6 +34,18 @@ def fn(lib, name, ret, *args):
 
 
 C = c.CDLL("libcairo.so.2")
+PANGO = c.CDLL("libpangocairo-1.0.so.0")
+
+
+def layout(ctx, text, role):
+    item = fn(PANGO, "pango_cairo_create_layout", P, P)(ctx)
+    face = fn(PANGO, "pango_font_description_from_string", P, S)(description(fonts, role).encode())
+    fn(PANGO, "pango_layout_set_font_description", None, P, P)(item, face)
+    fn(PANGO, "pango_font_description_free", None, P)(face)
+    fn(PANGO, "pango_layout_set_text", None, P, S, Int)(item, text.encode(), -1)
+    width, height = Int(), Int()
+    fn(PANGO, "pango_layout_get_pixel_size", None, P, P, P)(item, c.byref(width), c.byref(height))
+    return item, width.value, height.value
 
 
 def draw(ctx, kind, value, mute, level):
@@ -63,12 +77,16 @@ def draw(ctx, kind, value, mute, level):
         color(fill)
         path("fill")
 
-    def text(x, y, s, size, ink):
-        op("select_font_face", [S, Int, Int], b"JetBrainsMono Nerd Font", 0, 1)
-        path("set_font_size", size)
+    def text(item, x, scale, ink):
+        line, _, height = item
+        path("save")
         color(ink)
-        path("move_to", x, y)
-        op("show_text", [S], s.encode())
+        path("translate", x, 30 - height * scale / 2)
+        path("scale", scale, scale)
+        path("move_to", 0, 0)
+        fn(PANGO, "pango_cairo_show_layout", None, P, P)(ctx, line)
+        fn(PANGO, "g_object_unref", None, P)(line)
+        path("restore")
 
     def line(*pts):
         path("move_to", *pts[0])
@@ -112,9 +130,12 @@ def draw(ctx, kind, value, mute, level):
         else:
             for r in (7, 12):
                 arc(41, 42, r, -0.73, 0.73)
-    text(85, 36, kind, 16, "E2F4EE")
-    label = "MUTED" if mute else str(value) + "%"
-    text(340 - 10 * len(label), 36, label, 16, accent)
+    title = layout(ctx, kind, "title")
+    label = layout(ctx, "MUTED" if mute else str(value) + "%", "button")
+    # Keep a gap even with a wide custom face, boosted volume or a high-DPI screen.
+    scale = min(1, 239 / (title[1] + label[1]), 34 / max(title[2], label[2]))
+    text(title, 85, scale, "E2F4EE")
+    text(label, 340 - label[1] * scale, scale, accent)
     box(85, 51, 255, 7, 3.5, "20352F")
     if level > 0:
         box(85, 51, 255 * min(level, 100) / 100, 7, 3.5, accent)

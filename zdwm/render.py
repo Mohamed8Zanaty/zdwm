@@ -10,6 +10,7 @@ import tomli_w
 
 from .bindings import entries, parse
 from .model import GEN, LAYOUTS, MODULES, ROOT, command, require
+from .typography import ROLES, description, resolve
 
 PALETTES = tomllib.loads((ROOT / "themes/palettes.toml").read_text())
 
@@ -163,7 +164,7 @@ def bashrc(c, p):
     return "\n".join(lines) + "\n"
 
 
-def notifications(c, p):
+def notifications(c, p, fonts):
     lines = [
         "[global]",
         f'''width = {c["width"]}
@@ -196,6 +197,16 @@ format = "<b>%s</b>\\n%b"''',
                 f"timeout = {c[level]}",
             ]
         )
+    # Scope typography to our own status alerts. Other apps retain notification_font.
+    title = description(fonts, "title")
+    body = description(fonts, "body")
+    lines.extend(
+        [
+            "[zdwm-status]",
+            "appname = Emerald",
+            f'format = "<span font_desc=\'{title}\'>%s</span>\\n<span font_desc=\'{body}\'>%b</span>"',
+        ]
+    )
     text = "\n".join(lines) + "\n"
     configparser.ConfigParser(interpolation=None).read_string(text)
     return text
@@ -391,7 +402,10 @@ def render(c, revision):
     fetch["display"]["color"].update(keys=ansi("primary"), title=ansi("text"))
     files["xdg/fastfetch/config.jsonc"] = json.dumps(fetch, ensure_ascii=False, indent=2)
     rasi = (ROOT / "config/rofi/emerald.rasi").read_text()
-    rasi = rasi.replace("JetBrainsMono Nerd Font 12", f"{c['font']} {c['font_size'] + 1}")
+    fonts = resolve(c)
+    rasi += "* {\n" + "".join(
+        f'    popup-{role}: "{description(fonts, role)}";\n' for role in ROLES
+    ) + "}\n"
     for a, b in zip(
         "D8E5E1 00DFA2 68877D 080D0C 101D19 123C30".split(),
         "text primary muted surface elevated selection".split(),
@@ -403,7 +417,7 @@ def render(c, revision):
             "launcher.rasi": rasi,
             "alacritty.toml": terminal(c, p),
             "bashrc": bashrc(c, p),
-            "dunstrc": notifications(c, p),
+            "dunstrc": notifications(c, p, fonts),
             "picom.conf": compositor(c, p),
             "status.json": json.dumps(
                 {
@@ -417,7 +431,12 @@ def render(c, revision):
                         "reduced_motion",
                     )
                 }
-                | {"wall": str(wall(c)), "palette": p, "lock": c["lock_color"] or p["background"]}
+                | {
+                    "wall": str(wall(c)),
+                    "palette": p,
+                    "lock": c["lock_color"] or p["background"],
+                    "typography": fonts,
+                }
             ),
         }
     )

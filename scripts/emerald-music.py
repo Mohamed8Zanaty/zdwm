@@ -81,7 +81,7 @@ def number(s):
 
 def menu(title, rows, cover="", idx=0):
     style = (
-        "window { location: northeast; anchor: northeast; x-offset: -12px; y-offset: 40px; width: 490px; } "
+        "window { location: northeast; anchor: northeast; x-offset: -12px; y-offset: 40px; width: calc(58ch min 94%); } "
         "listview { columns: 1; lines: " + str(min(len(rows), 9)) + "; fixed-height: false; } "
         'entry { placeholder: "Search…"; } element-text { vertical-align: 0.5; } element-icon { size: 32px; }'
     )
@@ -234,5 +234,5 @@ if __name__ == "__main__":
     except (RuntimeError, ValueError, OSError, sp.SubprocessError) as e:
         print(e, file=sys.stderr)
         if (not a or a[0] == "--button") and shutil.which("notify-send"):
-            sp.run(["notify-send", "Emerald Music", str(e)[:160]])
+            sp.run(["notify-send", "-a", "Emerald", "Emerald Music", str(e)[:160]])
         sys.exit(1)

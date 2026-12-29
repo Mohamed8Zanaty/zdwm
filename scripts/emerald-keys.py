@@ -41,7 +41,7 @@ else:
             "-theme",
             theme,
             "-theme-str",
-            "window { width: 800px; }",
+            "window { width: calc(90ch min 94%); }",
         ],
         input="\n".join(rows),
         text=True,

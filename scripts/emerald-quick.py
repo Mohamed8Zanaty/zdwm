@@ -28,10 +28,12 @@ def check(ok, msg):
 
 def panel(title, rows, selected=0):
     style = (
-        "window { location: northeast; anchor: northeast; x-offset: -12px; y-offset: 40px; width: 495px; } "
+        "window { location: northeast; anchor: northeast; x-offset: -12px; y-offset: 40px; width: calc(55ch min 94%); } "
         "listview { columns: 1; lines: " + str(len(rows)) + "; fixed-height: false; } "
-        'entry { placeholder: "Search…"; } element-text { vertical-align: 0.5; }'
+        'entry { placeholder: "Search…"; } element-text { font: @popup-button; }'
     )
+    if len(rows) > 9:
+        style += " element { padding: 6px 14px; }"
     p = sp.run(
         [
             "rofi",
@@ -150,5 +152,5 @@ if __name__ == "__main__":
     except (OSError, RuntimeError, sp.SubprocessError) as e:
         print(e, file=sys.stderr)
         if shutil.which("notify-send"):
-            sp.run(["notify-send", "Emerald Quick Settings", str(e)])
+            sp.run(["notify-send", "-a", "Emerald", "Emerald Quick Settings", str(e)])
         sys.exit(1)

@@ -1,5 +1,10 @@
 * {
-    font: "JetBrainsMono Nerd Font 12";
+    /* Standalone defaults. The session supplies resolved faces for these roles. */
+    popup-title: "JetBrains Mono,JetBrainsMono Nerd Font,Fira Code SemiBold 13";
+    popup-button: "JetBrains Mono,JetBrainsMono Nerd Font,Fira Code Medium 11";
+    popup-body: "JetBrains Mono,JetBrainsMono Nerd Font,Fira Code Regular 11";
+    popup-secondary: "JetBrains Mono,JetBrainsMono Nerd Font,Fira Code Regular 10";
+    font: @popup-body;
     background-color: transparent;
     text-color: #D8E5E1;
     accent: #00DFA2;
@@ -9,51 +14,54 @@
 window {
     location: center;
     anchor: center;
-    width: 620px;
+    width: calc(70ch min 94%);
     background-color: #080D0C;
     border: 2px;
     border-color: @accent;
     border-radius: 16px;
-    padding: 22px;
+    padding: 18px;
 }
 
 mainbox {
-    spacing: 16px;
+    spacing: 12px;
     children: [ inputbar, listview ];
 }
 
 inputbar {
     background-color: #101D19;
     border-radius: 10px;
-    padding: 14px;
-    spacing: 12px;
+    padding: 12px 16px;
+    spacing: 16px;
     children: [ prompt, entry ];
 }
 
 prompt {
+    font: @popup-title;
     text-color: @accent;
+    vertical-align: 0.5;
 }
 
 entry {
-    placeholder: "Search applications...";
+    font: @popup-secondary;
+    placeholder: "Search…";
     placeholder-color: @muted;
+    hide-cursor-on-empty: true;
     vertical-align: 0.5;
 }
 
 listview {
     lines: 7;
     columns: 1;
-    spacing: 5px;
+    spacing: 4px;
     fixed-height: true;
     scrollbar: false;
     border: 0px;
 }
 
 element {
-    padding: 11px;
-    spacing: 14px;
+    padding: 9px 14px;
+    spacing: 12px;
     border-radius: 8px;
-    children: [ element-icon, element-text ];
 }
 
 element selected {
@@ -67,7 +75,30 @@ element-icon {
 }
 
 element-text {
+    font: @popup-body;
     vertical-align: 0.5;
     text-color: inherit;
     background-color: transparent;
+}
+
+button {
+    font: @popup-button;
+}
+
+message, textbox {
+    font: @popup-secondary;
+}
+
+/* Leave room below the bar for twelve volume rows at the largest font size. */
+@media (max-height: 750px) {
+    window { padding: 12px; }
+    mainbox { spacing: 8px; }
+    inputbar { padding: 8px 14px; }
+    listview { spacing: 2px; }
+    element { padding: 6px 14px; }
+}
+
+@media (max-height: 690px) {
+    listview { spacing: 1px; }
+    element { padding: 3px 14px; }
 }

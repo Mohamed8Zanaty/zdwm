@@ -34,7 +34,7 @@ def note(msg):
     print(msg, flush=True)
     if shutil.which("notify-send"):
         try:
-            sp.run(["notify-send", "Emerald Displays", msg], timeout=2)
+            sp.run(["notify-send", "-a", "Emerald", "Emerald Displays", msg], timeout=2)
         except (OSError, sp.SubprocessError):
             pass
 
@@ -194,7 +194,7 @@ def resize(dev, k, mode, rate):
 
 
 def menu(title, items, timeout=None):
-    style = 'window { width: 610px; location: center; anchor: center; } listview { columns: 1; lines: 9; fixed-height: false; } entry { placeholder: "Search…"; }'
+    style = 'window { width: calc(69ch min 94%); location: center; anchor: center; } listview { columns: 1; lines: 9; fixed-height: false; } entry { placeholder: "Search…"; }'
     try:
         p = sp.run(
             [

@@ -44,7 +44,7 @@ for (var i = 0; i < count; i++) {
 }
 
 if (lines.length === 0) {
-    execute("notify-send", "Clipboard", "History is empty");
+    execute("notify-send", "-a", "Emerald", "Clipboard", "History is empty");
 } else {
     var result = execute(
         "rofi",

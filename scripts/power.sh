@@ -9,7 +9,7 @@ case "$mode" in menu|logout|lock|--preview) ;; *) exit 2 ;; esac
 
 fail() {
     echo "$1" >&2
-    notify-send -u critical "zdwm Power" "$1" 2>/dev/null || :
+    notify-send -a Emerald -u critical "zdwm Power" "$1" 2>/dev/null || :
     exit 1
 }
 if [[ "$mode" != --preview ]]; then
@@ -25,10 +25,10 @@ choose() {
     local title="$1"
     shift
     printf '%s\n' "$@" | rofi -dmenu -i -no-custom -no-auto-select -format s \
-        -p "$title" -theme "$theme" -theme-str "window { width: 410px; } listview { lines: $#; } entry { placeholder: \"Choose…\"; }"
+        -p "$title" -theme "$theme" -theme-str "window { width: calc(44ch max 310px min 94%); } listview { lines: $#; } element-text { font: @popup-button; } entry { placeholder: \"Choose…\"; }"
 }
 heading='Z  /  POWER'
-[[ "$mode" != --preview ]] || heading='Z  /  PREVIEW'
+
 if [[ "$mode" == logout ]]; then item="   Log out"; else
 item=$(choose "$heading" '   Lock' '   Sleep' '   Log out' '   Restart' '   Shut down') || exit 0
 fi

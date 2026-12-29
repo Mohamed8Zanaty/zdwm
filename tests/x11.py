@@ -210,6 +210,12 @@ def test():
     w.cancel()
     assert w.c["inner_gap"] == 10
     w.set("inner_gap", 14)
+    w.inputs["popup_size"].setValue(13)
+    w.inputs["popup_weight"].setCurrentText("Medium")
+    assert w.preview["body"].font().weight() == QFont.Weight.Medium
+    w.reset_typography()
+    assert w.c["popup_size"] == 11 and w.c["inner_gap"] == 14
+    w.inputs["popup_size"].setValue(12)
     w.commit()
     until(lambda: not w.busy)
     assert load()["inner_gap"] == 14
@@ -237,11 +243,33 @@ def test():
         w.commit()
         until(lambda: not w.busy)
         assert load()["theme"] == theme
+        assert load()["popup_size"] == 12
         assert store.revision() in call("xprop", "-root", "_ZDWM_REVISION")
         assert w.isVisible() and session.poll() is None
         shot(theme)
         w.hide()
         shot("wall-" + theme)
+        with sp.Popen([root / "scripts/power.sh", "--preview"]) as menu:
+            try:
+                geometry = call(
+                    "xdotool",
+                    "search",
+                    "--sync",
+                    "--onlyvisible",
+                    "--class",
+                    "^rofi$",
+                    "getwindowgeometry",
+                    "--shell",
+                )
+                bounds = dict(line.split("=", 1) for line in geometry.splitlines())
+                assert int(bounds["WIDTH"]) < screen.size().width()
+                assert int(bounds["HEIGHT"]) < screen.size().height()
+                shot("power-" + theme)
+                key("Escape")
+                assert menu.wait(timeout=4) == 0
+            finally:
+                if menu.poll() is None:
+                    menu.terminate()
         w.show()
         wait(0.15)
     w.close()

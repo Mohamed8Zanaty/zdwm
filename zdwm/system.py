@@ -225,6 +225,7 @@ def theme_report():
     from . import integrations, store
     from .model import GEN
     from .render import palette, render, rgb
+    from .typography import resolve
 
     c = load()
     rev = store.revision()
@@ -232,6 +233,14 @@ def theme_report():
     failed = []
     verified = []
     notes = [c["theme"].replace("-", " ").title()]
+    fonts = resolve(c)
+    family = fonts["families"][0]
+    faces = []
+    for role in ("title", "button", "body"):
+        weight = fonts[role]["weight"]
+        match = probe("fc-match", "-f", "%{family[0]} %{style[0]}", f"{family}:weight={weight}")
+        faces.append(f"{role} {match or 'unavailable'}")
+    notes.append(f"Popup fonts · requested {c['popup_font']} · " + ", ".join(faces))
     if not wall(c).is_file():
         failed.append("Missing wallpaper " + str(wall(c)))
     for key, expected in files.items():

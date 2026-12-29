@@ -2,6 +2,7 @@
 
 ## 2.0.1
 
+- Give zdwm menus, status alerts and media overlays a shared JetBrains Mono type scale with Fira Code fallback. Preview the resolved family in **Appearance → Typography**, adjust size and weight, or reset popup settings independently of the desktop theme.
 - Probe the audio server at login and follow default sink events, including mute, device changes, boosted volume and late startup. Share the PipeWire and Pulse controls across the bar, mixer and overlays.
 - Use Picom 13 GLX for continuous rounded X11 borders, keep ARGB borders opaque and protect fullscreen geometry.
 - Connect Alacritty, the Zanaty Starship prompt, GTK, Qt, KDE and the marked VSCodium color block to the selected palette. Add private file backups, rollback, Apply details and `zdwm doctor --theme`.

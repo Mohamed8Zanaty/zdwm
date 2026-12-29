@@ -6,7 +6,7 @@ import shutil
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QThreadPool, QTimer
-from PySide6.QtGui import QColor, QFont, QIcon, QKeySequence, QPixmap, QShortcut
+from PySide6.QtGui import QColor, QFont, QFontInfo, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QColorDialog,
@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import VERSION, store, system
+from . import VERSION, store, system, typography
 from .model import COLORS, PAGES, ROOT, THEMES, defaults, load, validate
 from .panels import Panels
 from .render import palette
@@ -93,6 +93,9 @@ def pretty(k):
         "qt_theme": "Qt palette",
         "gtk_theme": "GTK theme",
         "mono": "Monospace font",
+        "popup_font": "Popup font family",
+        "popup_size": "Popup font size",
+        "popup_weight": "Font weight",
         "master_percent": "Master width (%)",
         "delay": "Repeat delay (ms)",
         "repeat": "Repeat rate (keys/s)",
@@ -158,6 +161,7 @@ class Center(QWidget, Panels):
         self.index.update(
             {
                 "Shortcuts": ("Keyboard", None),
+                "Typography": ("Appearance", "popup_font"),
                 "Backup": ("Profiles", None),
                 "Wi-Fi": ("Connections", None),
                 "Bluetooth": ("Connections", None),
@@ -266,6 +270,8 @@ class Center(QWidget, Panels):
 
     def set(self, key, value):
         self.c[key] = value
+        if self.page == "Appearance" and key in (*typography.CONTROLS, "arabic_font"):
+            self.update_preview()
         self.refresh()
 
     def reload(self):
@@ -499,6 +505,8 @@ class Center(QWidget, Panels):
             for key, spec in fields.items():
                 if key != "theme":
                     self.field(parent, key, spec)
+            if title == "Typography":
+                self.typography(parent)
         if page == "Windows":
             self.records("rules", "Window rules")
         if page == "Bar & workspaces":
@@ -526,7 +534,13 @@ class Center(QWidget, Panels):
         if reason or key in HELP:
             add(detail, label(reason or HELP[key], "muted", True))
         row.layout().addWidget(detail, 1)
-        if type(value) is bool:
+        if key == "popup_font":
+            families = [typography.PRIMARY, typography.ALTERNATIVE]
+            others = sorted((typography.installed() | {value}) - set(families))
+            widget = combo(families + others, value)
+            widget.setFixedWidth(230)
+            widget.currentTextChanged.connect(lambda v: self.set(key, v))
+        elif type(value) is bool:
             widget = Switch(value, self.p)
             widget.toggled.connect(lambda v: self.set(key, v))
         elif isinstance(spec, list):
@@ -536,6 +550,8 @@ class Center(QWidget, Panels):
                 widget.activated.connect(lambda *_: self.open_page("Appearance"))
         elif type(value) is int:
             widget = QSpinBox()
+            if key == "popup_size":
+                widget.setSuffix(" pt")
             widget.setRange(*spec[1:])
             widget.setValue(value)
             widget.setFixedWidth(96)
@@ -588,6 +604,46 @@ class Center(QWidget, Panels):
         widget.setAccessibleName(pretty(key))
         self.inputs[key] = widget
         add(parent, add(row, widget))
+
+    def typography(self, parent):
+        self.preview_family = label("", "muted", True)
+        reset = button("Reset to defaults", self.reset_typography)
+        reset.setAccessibleName("Reset popup typography to defaults")
+        add(parent, add(box(True), label("Live preview", "heading"), None, reset))
+        sample = box(margin=14, gap=8, role="sample")
+        sample.setStyleSheet(f"QFrame#sample {{ background:{self.p['elevated']}; border-radius:9px; }}")
+        self.preview = {
+            "title": label("Z  /  POWER"),
+            "button": label("   Lock"),
+            "body": label("Volume   68%"),
+            "secondary": label("Keyboard   EN  ·  العربية"),
+        }
+        for role, color in (("title", "primary"), ("secondary", "muted")):
+            self.preview[role].setStyleSheet(f"color:{self.p[color]}")
+        add(sample, *self.preview.values())
+        add(parent, sample, self.preview_family)
+        self.update_preview()
+
+    def update_preview(self):
+        fonts = typography.resolve(self.c)
+        for role, widget in self.preview.items():
+            face = fonts[role]
+            font = QFont()
+            font.setFamilies(fonts["families"])
+            font.setPixelSize(face["px"])
+            weight = typography.WEIGHTS.index(face["weight"])
+            font.setWeight(QFont.Weight(400 + weight * 100))
+            widget.setFont(font)
+        actual = QFontInfo(self.preview["body"].font()).family()
+        self.preview_family.setText(f"Rendered with {actual}  ·  {self.c['dpi']} DPI")
+
+    def reset_typography(self):
+        base = defaults()
+        for key in typography.CONTROLS:
+            if key == "popup_size":
+                self.inputs[key].setValue(base[key])
+            else:
+                self.inputs[key].setCurrentText(base[key])
 
     def overview(self):
         add(self.body, Scene(self.c, 155))

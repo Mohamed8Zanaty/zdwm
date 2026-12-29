@@ -68,6 +68,16 @@ def dependencies(mode, gui):
     if not importlib.util.find_spec("gi"):
         extras.add("python3-gobject")
     if mode == "full":
+        from .typography import ALTERNATIVE, NERD, PRIMARY, installed
+
+        if not installed().intersection((PRIMARY, NERD)) and not sp.call(
+            ["xbps-query", "-R", "-p", "pkgver", "font-jetbrains-mono"],
+            stdout=sp.DEVNULL,
+            stderr=sp.DEVNULL,
+        ):
+            extras.add("font-jetbrains-mono")
+        if ALTERNATIVE not in installed():
+            extras.add("font-firacode")
         extras.update(
             name
             for name in ("nerd-fonts-symbols-ttf", "papirus-icon-theme")

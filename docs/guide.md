@@ -25,6 +25,16 @@ Change preferences in the draft. **Apply** shows a review before saving. **Cance
 | System | Read OS, package and disk details, inspect the local update index, run Doctor or review session logs. |
 | Profiles | Save a selection of preferences, review imported changes, restore snapshots or reset defaults. |
 
+## Popup typography
+
+Open **Appearance → Typography** or search for **Typography** with Ctrl+K. Choose a monospaced family, size and weight. The preview shows the family Qt actually uses. **Reset to defaults** changes just these three values in the draft. Choose **Apply** to save. Your choices survive theme changes.
+
+JetBrains Mono is the default. Titles use 13 pt SemiBold, actions use 11 pt Medium, normal text uses 11 pt Regular and secondary text uses 10 pt Regular. Changing the base size or weight adjusts all four roles. Display DPI scales the preview, menus and overlays within readable bounds.
+
+The settings cover Rofi menus, volume and brightness overlays, zdwm alerts and the bar's system monitor and Wi-Fi terminal. The desktop, bar, normal terminal and other applications' notifications retain their own font settings. Arabic text and Nerd Font icons use their fallback faces.
+
+Run `zdwm doctor --theme` to see the Fontconfig matches. Reopen a menu to see a saved change. An older running session can still use its original Control Center and helper scripts after an upgrade. The next normal zdwm login activates the new versions.
+
 ## Themes
 
 ```sh

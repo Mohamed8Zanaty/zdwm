@@ -15,6 +15,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from zdwm import audio as mixer  # noqa: E402
+from zdwm.typography import terminal_options  # noqa: E402
 
 D = Path(__file__).resolve().parent
 R = D.parent
@@ -72,10 +73,11 @@ def term(*args):
     cfg = Path(os.getenv("ZDWM_GEN", R / "config/alacritty")) / "alacritty.toml"
     if "ZDWM_GEN" not in os.environ and cfg.exists():
         cmd += ["--config-file", cfg]
+    cmd += terminal_options(settings())
     launch(*cmd, "-e", *args)
 
 
-def menu(title, items):
+def menu(title, items, style=""):
     p = sp.run(
         [
             "rofi",
@@ -90,7 +92,7 @@ def menu(title, items):
             "-theme",
             THEME,
             "-theme-str",
-            "listview { columns: 1; lines: 9; fixed-height: false; }",
+            "listview { columns: 1; lines: 9; fixed-height: false; } " + style,
         ],
         input="\n".join(items) + "\n",
         stdout=sp.PIPE,
@@ -408,6 +410,7 @@ def action(key, n):
         menu(
             "  " + day.strftime("%B %Y"),
             ["  " + s for s in calendar.month(day.year, day.month).splitlines()[1:]],
+            "window { width: calc(40ch max 310px min 94%); }",
         )
     if key == "battery" and n == 1:
         launch(sys.executable, D / "emerald-battery.py")
@@ -417,6 +420,7 @@ def action(key, n):
         opt = menu(
             "  Volume" if audio else "  Brightness",
             (["Mute / Unmute"] if audio else []) + [f"  {v}%" for v in values],
+            "window { width: calc(41ch max 310px min 94%); } element-text { font: @popup-button; }",
         )
         if opt is None:
             return

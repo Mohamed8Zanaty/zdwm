@@ -34,6 +34,7 @@ The exact checks live in [dependencies.py](../zdwm/dependencies.py) and [install
 - The standard session expects Xorg, D-Bus, elogind, Rofi, Alacritty, feh, xprop, setxkbmap, xsetroot, xset, flock, xss-lock and i3lock or i3lock-color. Enable the services required by your existing Void setup. zdwm leaves runit service links alone.
 - Picom, Dunst, xsettingsd, qt5ct, qt6ct, Papirus, CopyQ, Flameshot, NetworkManager, BlueZ, PipeWire, WirePlumber, brightnessctl and playerctl add integrations. Individual tools may also use GObject bindings, pavucontrol, numlockx, redshift or a power profile provider.
 - Select installed fonts in Appearance and Bar. Noto Sans, Noto Sans Arabic and a monospace Nerd Font are recommended. A symbols package alone does not install JetBrains Mono. Set your preferred applications if Dolphin, Firefox, VSCodium or mpv are absent.
+- For [popup typography](guide.md#popup-typography), use [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono/releases) or its Nerd Font edition. The full installer checks for missing fonts and offers available XBPS packages, including `font-firacode`. You can also put the JetBrains Mono TTF files in `~/.local/share/fonts/` and run `fc-cache`. Reopen the Control Center and check `zdwm doctor --theme`.
 
 ## Application settings
 

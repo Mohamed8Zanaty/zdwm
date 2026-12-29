@@ -747,7 +747,7 @@ class Panels:
         self.tool(
             card,
             "Send test notification",
-            ["notify-send", "zdwm", "Notifications are working"],
+            ["notify-send", "-a", "Emerald", "zdwm", "Notifications are working"],
             ["dunstctl"],
         )
 

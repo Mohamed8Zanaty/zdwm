@@ -32,4 +32,4 @@ else
     echo "No readable ACPI lid file. Only elogind sleep/lock events are available." >&2
 fi
 wait "$child"
-notify-send -u critical "zdwm lock" "Automatic lock stopped. Check the session log." 9>&- || :
+notify-send -a Emerald -u critical "zdwm lock" "Automatic lock stopped. Check the session log." 9>&- || :

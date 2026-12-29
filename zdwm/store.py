@@ -22,12 +22,14 @@ from .model import (
     HISTORY,
     PROFILES,
     STATE,
+    defaults,
     load,
     portable,
     require,
     validate,
 )
 from .render import render, wall
+from .typography import CONTROLS
 
 
 def digest(data):
@@ -199,8 +201,10 @@ def apply(cfg, expected=None, *, repair=False, live=True):
         old = FILE.read_bytes() if before else None
         # Omit the default so the running 2.0.0 supervisor can still read the projection.
         saved = c.copy()
-        if not saved["fastfetch"]:
-            del saved["fastfetch"]
+        base = defaults()
+        for key in ("fastfetch", *CONTROLS):
+            if saved[key] == base[key]:
+                del saved[key]
         data = tomli_w.dumps(saved).encode()
         if old:
             try:

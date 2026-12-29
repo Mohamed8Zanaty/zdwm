@@ -276,7 +276,7 @@ def panel():
         "  Auto switch    " + ("Off" if AUTO_OFF.exists() else "On") + "    ·    AC / Battery"
     )
     style = (
-        "window { location: northeast; anchor: northeast; x-offset: -12px; y-offset: 40px; width: 530px; } "
+        "window { location: northeast; anchor: northeast; x-offset: -12px; y-offset: 40px; width: calc(60ch min 94%); } "
         'listview { columns: 1; lines: 6; fixed-height: false; } entry { placeholder: "Power profile"; }'
     )
     pos = 2 + choices.index(cur) if choices else 0

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """zdwm network panel."""
 
+import json
 import os
 import re
 import shutil
@@ -11,6 +12,10 @@ from html import escape
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT))
+from zdwm.typography import terminal_options  # noqa: E402
+
 THEME = (
     Path(os.environ["ZDWM_GEN"]) / "launcher.rasi"
     if "ZDWM_GEN" in os.environ
@@ -179,6 +184,10 @@ def main():
             cfg = Path(os.getenv("ZDWM_GEN", ROOT / "config/alacritty")) / "alacritty.toml"
             if "ZDWM_GEN" not in os.environ and cfg.is_file():
                 cmd += ["--config-file", str(cfg)]
+            settings = {}
+            if "ZDWM_GEN" in os.environ:
+                settings = json.loads((THEME.parent / "status.json").read_text())
+            cmd += terminal_options(settings)
             sp.run(cmd + ["-e", sys.executable, str(SELF), "--connect", dev, action], check=True)
             return
 

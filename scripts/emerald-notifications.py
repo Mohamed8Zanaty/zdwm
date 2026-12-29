@@ -44,7 +44,7 @@ def paused():
 
 def menu(title, rows, pos=0):
     style = (
-        "window { location: northeast; anchor: northeast; x-offset: -12px; y-offset: 40px; width: 580px; } "
+        "window { location: northeast; anchor: northeast; x-offset: -12px; y-offset: 40px; width: calc(65ch min 94%); } "
         "listview { columns: 1; lines: " + str(min(len(rows), 11)) + "; fixed-height: false; } "
         'entry { placeholder: "Search notifications…"; }'
     )

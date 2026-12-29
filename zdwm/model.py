@@ -7,6 +7,7 @@ import tomllib
 from pathlib import Path
 
 from .bindings import ACTIONS, MAX_CUSTOM, entries, parse
+from .typography import CONTROLS
 
 ROOT = Path(__file__).resolve().parent.parent
 HOME = Path.home()
@@ -38,7 +39,8 @@ PAGES = {
             accent="",
             mode=["Automatic", "Dark", "Light"],
         ),
-        "Typography & icons": dict(
+        "Typography": CONTROLS,
+        "Desktop fonts & icons": dict(
             font="Noto Sans",
             font_size=(10, 8, 20),
             arabic_font="Noto Sans Arabic",

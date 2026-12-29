@@ -77,7 +77,7 @@ def menu():
     if len(pics) > 1:
         lines.append(row("Random wallpaper", "media-playlist-shuffle"))
     lines.append(row("Open wallpapers folder", "folder-pictures"))
-    style = """window { location: center; anchor: center; width: 740px; }
+    style = """window { location: center; anchor: center; width: calc(82ch min 94%); }
     listview { columns: 2; lines: 3; fixed-height: false; spacing: 8px; }
     element { children: [element-icon,element-text]; orientation: vertical; padding: 8px; spacing: 4px; }
     element-icon { size: 112px; horizontal-align: 0.5; }
