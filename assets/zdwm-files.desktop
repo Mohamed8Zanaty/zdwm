@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Files (Yazi)
+GenericName=File Manager
+Comment=Browse files in Kitty
+Icon=yazi
+TryExec=zdwm-files
+Exec=zdwm-files %U
+Terminal=false
+StartupWMClass=zdwm-files
+Categories=System;FileTools;FileManager;
+MimeType=inode/directory;
+Keywords=Files;Folders;Yazi;Archives;

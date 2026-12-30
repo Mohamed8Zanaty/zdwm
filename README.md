@@ -20,7 +20,7 @@ cd zdwm
 
 Review the XBPS package prompt and accept the optional system session entry if your display manager needs it. Choose **zdwm** at your next login and press **Super+C**. For startx, use `exec "$HOME/.local/bin/zdwm" session` as the final command in your X startup script.
 
-The installer [backs up and connects application settings](docs/install.md#application-settings) including Bash, Alacritty and enabled toolkits. Try `./install.sh --dry-run` first to inspect dependencies. Use `--minimal` for the CLI desktop, `--with-control-center` to include the editor or `--full` to offer optional integrations. [Installation, migration and recovery](docs/install.md)
+The installer [backs up and connects application settings](docs/install.md#application-settings) including Bash, Kitty, Yazi and enabled toolkits. Try `./install.sh --dry-run` first to inspect dependencies. Use `--minimal` for the CLI desktop, `--with-control-center` to include the editor or `--full` to offer optional integrations. [Installation, migration and recovery](docs/install.md)
 
 ![zdwm on X11 with the Appearance editor, Emerald Midnight wallpaper and compact bar](docs/screenshots/desktop.png)
 
@@ -37,6 +37,16 @@ The installer [backs up and connects application settings](docs/install.md#appli
 | Window layout | Shortcut editor |
 | --- | --- |
 | ![Layout preview and spacing](docs/screenshots/Windows.png) | ![Keyboard controls](docs/screenshots/Keyboard.png) |
+
+## Files and terminal
+
+**Super+E** opens Yazi in a dedicated Kitty window. **Super+Enter** opens Bash in Kitty. Both follow the desktop palette, including Emerald Midnight. Adjust the font, cursor, opacity, scrollback and clipboard in **Terminal**. In **File Manager**, switch back to an installed Dolphin, edit places, change the pane layout or enable tab restoration.
+
+- Use **Ctrl+T** and **Ctrl+Tab** to navigate independent tabs. A tenth folder opens another window. **F3** toggles previews, **F9** opens places and **F10** shows drives.
+- Press **Enter** on a ZIP, navigate inside, mark items with **Tab** and queue them with **Ctrl+Y**. Switch tabs and use **Ctrl+V** to extract just those entries. **Ctrl+E** chooses a destination directly. **F8** creates an archive.
+- On an existing installation, run `./install.sh --upgrade --dry-run`, then `python3 -B scripts/migration.py upgrade` for a reversible upgrade. Keep the printed backup path. Check `xdg-mime query default inode/directory` and `zdwm doctor --theme` if folders open in the wrong application.
+
+The installer checks Kitty, Yazi, 7-Zip, libarchive, fzf, preview, search and device tools. [Dependencies, all file shortcuts, themes and troubleshooting](docs/files.md) · [Rollback and optional Dolphin removal](docs/files.md#recovery-and-optional-cleanup)
 
 ## Themes
 
@@ -63,7 +73,8 @@ Choose a theme to load its wallpaper, automatic color mode and accent. Change in
 | Keys | Action |
 | --- | --- |
 | Super+C · Super+F1 | Control Center · Shortcut editor |
-| Super+Enter · Super+D · Super+R | Terminal · Applications · Run |
+| Super+Enter · Super+D · Super+R | Kitty · Applications · Run |
+| Super+E | File manager (Yazi by default) |
 | Super+J / K · Super+H / L | Focus next / previous · Adjust master width |
 | Super+T / F / M | Tile / Floating / Monocle |
 | Super+Shift+Space · Super+Ctrl+F | Float one window · Fullscreen |

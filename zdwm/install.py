@@ -30,6 +30,11 @@ CLI = HOME / ".local/bin/zdwm"
 GUI = DATA.parent / "applications/zdwm-control-center.desktop"
 LINKS = {
     CLI: CURRENT / "bin/zdwm",
+    CLI.with_name("zdwm-files"): CURRENT / "bin/zdwm-files",
+    GUI.with_name("zdwm-files.desktop"): CURRENT / "assets/zdwm-files.desktop",
+    GUI.with_name("yazi.desktop"): CURRENT / "assets/yazi.desktop",
+    DATA.parent / "dbus-1/services/org.freedesktop.FileManager1.service": CURRENT
+    / "assets/org.freedesktop.FileManager1.service",
     GUI: CURRENT / "assets/zdwm-control-center.desktop",
     DATA.parent / "icons/hicolor/scalable/apps/zdwm.svg": CURRENT / "assets/zdwm.svg",
     DATA.parent / "xsessions/zdwm.desktop": CURRENT / "assets/zdwm.desktop",
@@ -55,6 +60,10 @@ def dependencies(mode, gui):
     missing.update(pkg for cmd, pkg in REQUIRED.items() if not shutil.which(cmd))
     if not Path("/usr/include/stdlib.h").is_file():
         missing.add("base-devel")
+    if not importlib.util.find_spec("libarchive"):
+        missing.add("python3-libarchive-c")
+    if not importlib.util.find_spec("gi"):
+        missing.add("python3-gobject")
     if not importlib.util.find_spec("tomli_w"):
         missing.add("python3-tomli-w")
     if gui:
@@ -147,9 +156,7 @@ def build(folder, gui):
                 )
             ):
                 continue
-            if directory == "wallpapers" and (
-                f.suffix != ".svg" or f.stem not in THEMES
-            ):
+            if directory == "wallpapers" and (f.suffix != ".svg" or f.stem not in THEMES):
                 continue
             if f.suffix not in {
                 ".jsonc",
@@ -159,27 +166,30 @@ def build(folder, gui):
                 ".h",
                 ".mk",
                 ".toml",
+                ".lua",
+                ".conf",
                 ".svg",
                 ".desktop",
+                ".service",
                 ".css",
                 ".rasi",
-            } and f.name not in ("Makefile", "LICENSE", "zdwm"):
+            } and f.name not in ("Makefile", "LICENSE", "zdwm", "zdwm-files"):
                 continue
-            if directory == "config" and f.name not in (
-                "config.jsonc",
-                "gtk.css",
-                "alacritty.toml",
-                "emerald.rasi",
+            if (
+                directory == "config"
+                and f.relative_to(source).parts[0] not in ("kitty", "yazi")
+                and f.name
+                not in (
+                    "config.jsonc",
+                    "gtk.css",
+                    "emerald.rasi",
+                )
             ):
                 continue
             dest = folder / f.relative_to(ROOT)
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(f, dest)
-            if (
-                f.suffix in (".py", ".sh")
-                and directory == "scripts"
-                or directory == "bin"
-            ):
+            if f.suffix in (".py", ".sh") and directory == "scripts" or directory == "bin":
                 dest.chmod(0o755)
             if f.suffix == ".py":
                 compile(dest.read_bytes(), str(dest), "exec")
@@ -191,9 +201,7 @@ def build(folder, gui):
     for f in (folder / "dwm").glob("*.o"):
         f.unlink()
     (folder / "dwm/bindings.h").unlink()
-    require(
-        (folder / "dwm/dwm").read_bytes().startswith(b"\x7fELF"), "Failed to build dwm"
-    )
+    require((folder / "dwm/dwm").read_bytes().startswith(b"\x7fELF"), "Failed to build dwm")
     sp.run([folder / "bin/zdwm", "version"], check=True)
     if gui:
         sp.run([sys.executable, "-B", "-c", "import zdwm.gui"], cwd=folder, check=True)
@@ -251,9 +259,7 @@ def publish(folder):
         write(STATE / "source", str(ROOT))
     except BaseException:
         for p, target in {**LINKS, CURRENT: folder, LAST: old}.items():
-            prior = original.get(
-                p, old if p == CURRENT else previous if p == LAST else None
-            )
+            prior = original.get(p, old if p == CURRENT else previous if p == LAST else None)
             if prior:
                 switch(p, prior)
             elif p.is_symlink() and p.readlink() == target:
@@ -302,9 +308,7 @@ def session_entry(remove, dry):
         if not remove:
             return
         require(
-            RECEIPT.is_file()
-            and not RECEIPT.is_symlink()
-            and RECEIPT.read_text() == sha(SESSION),
+            RECEIPT.is_file() and not RECEIPT.is_symlink() and RECEIPT.read_text() == sha(SESSION),
             "No receipt for this shared session entry. Leaving it in place.",
         )
         args = ["sudo", "unlink", str(SESSION)]
@@ -365,8 +369,7 @@ def main():
             session_entry(True, args.dry_run)
         return
     require(
-        platform.freedesktop_os_release()["ID"] == "void"
-        and shutil.which("xbps-query"),
+        platform.freedesktop_os_release()["ID"] == "void" and shutil.which("xbps-query"),
         "Void Linux and XBPS required",
     )
     mode = "minimal" if args.minimal else "full" if args.full else "standard"
@@ -394,8 +397,7 @@ def main():
         available = [
             name
             for name in sorted(want)
-            if sp.call(["xbps-query", "-R", "-p", "pkgver", name], stdout=sp.DEVNULL)
-            == 0
+            if sp.call(["xbps-query", "-R", "-p", "pkgver", name], stdout=sp.DEVNULL) == 0
         ]
         if available:
             sp.run(["sudo", "xbps-install", *available], check=True)

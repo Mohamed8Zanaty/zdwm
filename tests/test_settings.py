@@ -51,11 +51,9 @@ class Settings(unittest.TestCase):
             self.assertEqual(self.file.stat().st_mode & 0o777, 0o600)
             self.assertEqual(len(render.palette(cfg)["ansi"]), 16)
             self.assertEqual((self.gen / "wm").read_text().splitlines()[0], "ZDWM2 " + rev)
-            self.assertEqual(
-                tomllib.loads((self.gen / "alacritty.toml").read_text())["colors"]["primary"][
-                    "background"
-                ],
-                render.palette(cfg)["background"],
+            self.assertIn(
+                "background " + render.palette(cfg)["background"],
+                (self.gen / "kitty.conf").read_text(),
             )
             subprocess.run(["bash", "-n", self.gen / "bashrc"], check=True)
         self.assertEqual(len(store.history()), 7)
@@ -136,7 +134,8 @@ class Settings(unittest.TestCase):
             self.assertIn("[zdwm-status]\nappname = Emerald", dunst)
             self.assertIn(typography.description(fonts, "body"), dunst)
             self.assertIn(
-                'font.normal.family="Fira Code"', typography.terminal_options({"typography": fonts})
+                "font_family=family='Fira Code' style='Medium'",
+                typography.terminal_options({"typography": fonts}),
             )
 
     def test_profiles(self):
@@ -253,4 +252,4 @@ class Settings(unittest.TestCase):
         self.assertIn("timeout = 12", files["dunstrc"])
         self.assertIn("PS1=", files["bashrc"])
         self.assertIn("#aa00CC", files["launcher.rasi"])
-        self.assertEqual(tomllib.loads(files["alacritty.toml"])["window"]["opacity"], 0.7)
+        self.assertIn("background_opacity 0.7", files["kitty.conf"])

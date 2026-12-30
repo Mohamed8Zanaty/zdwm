@@ -1,85 +1,41 @@
 """Plan changes to application-owned files before publishing a desktop theme."""
 
 import configparser
-import functools
-import json
 import os
 import re
 import shutil
-import subprocess as sp
-import time
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
-
-import tomli_w
 
 from . import model
 from .model import require
 from .render import palette
 
 
-def alacritty_path(c):
-    config = model.CONFIG.parent
-    paths = [
-        config / "alacritty/alacritty.toml",
-        config / "alacritty.toml",
-        model.HOME / ".config/alacritty/alacritty.toml",
-        model.HOME / ".alacritty.toml",
-    ]
-    argv = model.command(c["terminal"])
-    if Path(argv[0]).name == "alacritty":
-        for i, arg in enumerate(argv[1:], 1):
-            if arg in ("-e", "--command"):
-                break
-            if arg == "--config-file" or arg.startswith("--config-file="):
-                path = Path(
-                    arg.split("=", 1)[1] if "=" in arg else argv[i + 1] if i + 1 < len(argv) else ""
-                )
-                if path == model.GEN / "alacritty.toml":
-                    break
-                require(
-                    path.is_absolute() and path.suffix == ".toml",
-                    "Use an absolute Alacritty TOML path",
-                )
-                paths.insert(0, path)
-                break
-    return next((path for path in paths if path.is_file()), paths[0])
+def directory_default(text, desktop):
+    # Change only the directory key, preserving comments and all other associations.
+    section = re.search(r"(?ms)^\[Default Applications\][ \t]*\n(.*?)(?=^\[|\Z)", text)
+    if not section:
+        return text.rstrip() + "\n[Default Applications]\ninode/directory=" + desktop + ";\n"
+    body = section[1]
+    line = "inode/directory=" + desktop + ";"
+    body, count = re.subn(r"(?m)^inode/directory[ \t]*=.*$", line, body)
+    if not count:
+        body = line + "\n" + body
+    return text[: section.start(1)] + body + text[section.end(1) :]
 
 
-def terminal_config(text, live):
-    data = tomllib.loads(text)
-    general = data.setdefault("general", {})
-    imports = general.get("import", data.pop("import", []))
-    require(
-        isinstance(imports, list) and all(isinstance(x, str) for x in imports),
-        "Invalid Alacritty imports",
+def external_terminal(text, p):
+    text = codium(text, p) or text
+    key = '"terminal.external.linuxExec"'
+    if key in text:
+        return re.sub(
+            r'("terminal\.external\.linuxExec"\s*:\s*)"(?:/usr/bin/)?alacritty"', r'\1"kitty"', text
+        )
+    return re.sub(
+        r"(?m)^([ \t]*\{)", r'\1\n    "terminal.external.linuxExec": "kitty",', text, count=1
     )
-    base, colors = (str(live / name) for name in ("terminal.toml", "colors.toml"))
-    general["import"] = [base, *(i for i in imports if i not in (base, colors)), colors]
-    general["live_config_reload"] = True
-    data.pop("live_config_reload", None)
-    # Local tables win over all imports. Keep unrelated options and indexed colors.
-    local = data.get("colors", {})
-    for key in (
-        "primary",
-        "normal",
-        "bright",
-        "dim",
-        "selection",
-        "cursor",
-        "vi_mode_cursor",
-        "search",
-        "hints",
-        "line_indicator",
-        "footer_bar",
-    ):
-        local.pop(key, None)
-    if not local:
-        data.pop("colors", None)
-    if data == tomllib.loads(text):
-        return text
-    return tomli_w.dumps(data)
 
 
 BASH_HOOK = """# zdwm Fastfetch
@@ -244,18 +200,31 @@ def plan(c, files):
     cfg, live = model.CONFIG.parent, model.CONFIG / "live"
     result = Plan()
     p = palette(c)
-    for name in ("colors.toml", "terminal.toml"):
-        result.add("Alacritty", live / name, lambda _, name=name: files[name])
-    result.add("Alacritty", alacritty_path(c), lambda text: terminal_config(text, live))
-    if not supports_ipc():
-        result.unsupported.append("Alacritty IPC verification")
+    result.add("Kitty", live / "kitty.conf", lambda _: files["kitty.conf"])
+    result.add("Yazi", live / "files.conf", lambda _: files["files.conf"])
+    include = "include ../zdwm/live/kitty.conf"
+    result.add(
+        "Kitty",
+        cfg / "kitty/kitty.conf",
+        lambda text: text if include in text.splitlines() else include + "\n" + text,
+    )
+    desktop = {"zdwm-files": "zdwm-files.desktop", "dolphin": "org.kde.dolphin.desktop"}.get(
+        c["files"]
+    )
+    if desktop:
+        result.add(
+            "Directory handler",
+            cfg / "mimeapps.list",
+            lambda text: directory_default(text, desktop),
+        )
+    result.reopen.append("Yazi for changes to layout and key bindings")
     result.add("Bash", model.HOME / ".bashrc", bash_config)
     star = cfg / "starship.toml"
     if star.is_file():
         result.add("Starship", star, lambda text: starship(text, p))
     editor = cfg / "VSCodium/User/settings.json"
     if editor.is_file():
-        result.add("VSCodium", editor, lambda text: codium(text, p))
+        result.add("VSCodium", editor, lambda text: external_terminal(text, p))
     if c["qt_theme"]:
         for ct in ("qt5ct", "qt6ct"):
             key = f"{ct}/{ct}.conf"
@@ -280,92 +249,37 @@ def plan(c, files):
     return result
 
 
-@functools.lru_cache(maxsize=1)
-def supports_ipc():
-    try:
-        return (
-            sp.run(
-                ["alacritty", "msg", "get-config", "--help"], capture_output=True, timeout=2
-            ).returncode
-            == 0
-        )
-    except (OSError, sp.SubprocessError):
-        return False
+def kitty_processes():
+    # Match only this user's desktop and home. Never signal a starting process
+    # before Kitty has blocked SIGUSR1 for its signalfd reader.
+    import signal
 
-
-def sockets():
-    runtime = os.environ.get("XDG_RUNTIME_DIR")
-    display = os.environ.get("DISPLAY")
-    if not (runtime and display and os.getenv("ZDWM_SOCKET")):
-        return []
-    result = []
-    for sock in Path(runtime).glob("Alacritty-" + display + "-*.sock"):
-        pid = sock.stem.rsplit("-", 1)[-1]
+    if not os.getenv("DISPLAY") or not os.getenv("ZDWM_SOCKET"):
+        return
+    for proc in Path("/proc").glob("[0-9]*"):
         try:
-            if (
-                pid.isdecimal()
-                and sock.is_socket()
-                and sock.stat().st_uid == os.getuid()
-                and Path("/proc", pid, "comm").read_text().strip() == "alacritty"
-            ):
-                result.append(sock)
-        except OSError:
-            continue  # process exited or left a stale socket
-    return result
-
-
-def ipc(sock, action, *args):
-    cmd = ["alacritty", "msg", "-s", str(sock), action, "-w", "-1", *args]
-    r = sp.run(cmd, capture_output=True, text=True, timeout=2)
-    require(r.returncode == 0, r.stderr.strip() or "IPC failed")
-    return r.stdout
-
-
-def assignments(colors, prefix="colors"):
-    for key, value in colors.items():
-        path = prefix + "." + key
-        if isinstance(value, dict):
-            yield from assignments(value, path)
-        else:
-            yield path + "=" + json.dumps(value)
-
-
-def terminal_errors(files, reload=False):
-    if not supports_ipc():
-        return []
-    expected = tomllib.loads(files["colors.toml"])["colors"]
-    errors = []
-    for sock in sockets():
-
-        def matches(sock=sock):
-            data = json.loads(ipc(sock, "get-config"))["colors"]
-            for key, group in expected.items():
-                actual = data.get(key)
-                if key in ("cursor", "vi_mode_cursor"):
-                    group = dict(foreground=group["text"], background=group["cursor"])
-                elif key == "selection":
-                    group = dict(foreground=group["text"], background=group["background"])
-                if (
-                    json.dumps(actual, sort_keys=True).lower()
-                    != json.dumps(group, sort_keys=True).lower()
-                ):
-                    return False
-            return True
-
-        try:
-            if matches():
+            if proc.stat().st_uid != os.getuid() or (proc / "comm").read_text().strip() != "kitty":
                 continue
-            if reload:
-                time.sleep(0.2)
-                if matches():
-                    continue
-                # 2.0.0 windows watched a retired symlink target. Update just
-                # colors, leaving the process, its commands and font overrides intact.
-                ipc(sock, "config", *assignments(expected))
-                time.sleep(0.05)
-            if not matches():
-                errors.append(f"Alacritty {sock.name} · live colors differ")
-        except (ValueError, OSError, KeyError, sp.SubprocessError) as e:
-            if sock.exists():
-                errors.append(f"Alacritty {sock.name} · {e}")
-    return errors
+            env = (proc / "environ").read_bytes().split(b"\0")
+            if not all(os.fsencode(k + "=" + os.environ[k]) in env for k in ("DISPLAY", "HOME")):
+                continue
+            caught = int(re.search(r"SigBlk:\s*(\w+)", (proc / "status").read_text())[1], 16)
+            if caught & (1 << (signal.SIGUSR1 - 1)):
+                yield int(proc.name)
+        except OSError:
+            continue
+
+
+def reload_kitty():
+    import signal
+
+    for pid in kitty_processes():
+        try:
+            fd = os.pidfd_open(pid)
+            try:
+                if Path(f"/proc/{pid}/comm").read_text().strip() == "kitty":
+                    signal.pidfd_send_signal(fd, signal.SIGUSR1)
+            finally:
+                os.close(fd)
+        except OSError:
+            continue

@@ -61,48 +61,27 @@ class Integration(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, ZDWM_SOCKET=""))
 
     def test_imports_and_rollback(self):
-        path = self.cfg.parent / "alacritty.toml"
-        path.parent.mkdir()
-        path.write_text("""[general]
-import = ["user.toml"]
-[font]
-size = 14
-[window]
-opacity = 0.79
-[colors.primary]
-background = "#112233"
-[colors]
-draw_bold_text_with_bright_colors = true
-[terminal.shell]
-program = "bash"
-""")
-        original = path.read_bytes()
+        path = self.cfg.parent / "kitty/kitty.conf"
+        path.parent.mkdir(parents=True)
+        original = "font_size 14\nmap ctrl+g scroll_end\n"
+        path.write_text(original)
         store.apply({})
-        installed = tomllib.loads(path.read_text())
-        self.assertEqual(installed["font"]["size"], 14)
-        self.assertEqual(installed["window"]["opacity"], 0.79)
-        self.assertTrue(installed["colors"]["draw_bold_text_with_bright_colors"])
-        self.assertNotIn("primary", installed["colors"])
-        self.assertEqual(installed["terminal"]["shell"]["program"], "bash")
-        base, user, colors = installed["general"]["import"]
-        self.assertTrue(Path(base).exists())
-        self.assertEqual(user, "user.toml")
-        before = Path(colors).read_bytes()
+        self.assertTrue(path.read_text().endswith(original))
+        live = self.cfg / "live/kitty.conf"
+        before = live.read_bytes()
         with patch.object(store, "contact", side_effect=[RuntimeError("failure"), None]):
             with self.assertRaises(RuntimeError):
                 store.apply({"theme": "desert-bloom"})
-        self.assertEqual(Path(colors).read_bytes(), before)
+        self.assertEqual(live.read_bytes(), before)
         for theme in [*model.THEMES, model.THEMES[0]]:
             store.apply({"theme": theme})
             p = render.PALETTES[theme]
-            data = tomllib.loads(Path(colors).read_text())["colors"]
-            self.assertEqual(
-                list(data["normal"].values()) + list(data["bright"].values()), p["ansi"]
-            )
-            self.assertEqual(data["primary"]["background"], p["background"])
-            self.assertEqual(tomllib.loads(path.read_text()), installed)
+            self.assertIn("background " + p["background"], live.read_text())
+            self.assertEqual(path.read_text().count("include "), 1)
+            for i, color in enumerate(p["ansi"]):
+                self.assertIn(f"color{i} {color}", live.read_text())
         store.restore_apps()
-        self.assertEqual(path.read_bytes(), original)
+        self.assertEqual(path.read_text(), original)
 
     def test_shell_toggle(self):
         import subprocess

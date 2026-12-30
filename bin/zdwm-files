@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+import os
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+os.umask(0o077)
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from zdwm.model import DATA  # noqa: E402
+
+sys.path.append(str(DATA / "python"))
+from zdwm.files import main  # noqa: E402
+
+sys.exit(main(sys.argv[1:]))

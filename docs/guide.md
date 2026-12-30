@@ -20,7 +20,8 @@ Change preferences in the draft. **Apply** shows a review before saving. **Cance
 | Sound | Read PipeWire levels, adjust volume or mute, and choose a default device. Per-application volume opens pavucontrol if available. |
 | Connections | Read Ethernet, Wi-Fi and Bluetooth state. The menus use NetworkManager and BlueZ. Enter Wi-Fi credentials at the nmcli prompt. |
 | Notifications | Change Dunst geometry, colors and urgency timeouts. Inspect history or send a test. Enable Dunst in Startup. |
-| Terminal | Configure Alacritty colors, font and scrollback. **Show Fastfetch on startup** controls new top-level interactive Bash shells and defaults to off. |
+| File Manager | Choose Yazi or an installed Dolphin, adjust panes and tabs, edit bookmarks and set extraction preferences. See the [shortcut reference](files.md#keyboard-reference). |
+| Terminal | Configure Kitty colors, font, padding, opacity, cursor, copy on selection and scrollback. **Show Fastfetch on startup** controls new top-level interactive Bash shells and defaults to off. |
 | Power | Set idle lock and lid policy and check battery controls. The menu confirms disruptive actions. Locking requires a working locker and elogind integration. |
 | System | Read OS, package and disk details, inspect the local update index, run Doctor or review session logs. |
 | Profiles | Save a selection of preferences, review imported changes, restore snapshots or reset defaults. |
@@ -49,12 +50,12 @@ zdwm doctor --theme
 
 Emerald Midnight is the default. The cards preview color, wallpaper and UI changes inside the editor. Applying a named theme resets its wallpaper, accent and light/dark mode. Independent overrides such as terminal colors are retained. Clear a color field to inherit the palette. To use another image run `zdwm wallpaper "/absolute/path/to/image.png"`. Keep custom files accessible.
 
-After Apply, open **Details** for the integration report. The CLI exposes the same checks through `zdwm doctor --theme`. It compares generated files, active application paths, XSettings, the dwm revision and live Alacritty colors where available. Use `zdwm doctor --theme --fix` to review and repair drift.
+After Apply, open **Details** for the integration report. The CLI exposes the same checks through `zdwm doctor --theme`. It compares generated files, active application paths, XSettings, the dwm revision and the managed terminal and file profiles. Use `zdwm doctor --theme --fix` to review and repair drift.
 
 | Component | When changes appear |
 | --- | --- |
 | dwm, bar, wallpaper, Picom and Dunst | During Apply in the running zdwm session. Rounded borders use Picom 13 with GLX and OpenGL 3.3. Border width is in Windows and corner radius is in Appearance. Fullscreen disables the border, shadow and rounding. |
-| Alacritty | Standard launches, keyboard launches and the scratchpad import the same managed colors. Live reload is enabled. On 0.17 the editor checks IPC colors and corrects windows still watching retired files. |
+| Kitty and Yazi | Kitty reads the generated palette on reload. Yazi uses dedicated indexed colors for the active tab, selection, file types and status. Reopen Files to load layout and shortcut changes. |
 | Bash | The migrated Starship prompt redraws with the new palette at the next prompt. Optional Compact and Directory styles apply on the next managed shell launch. Run `fastfetch` manually at any time. |
 | GTK 3/4 and Qt 5/6 | XSettings and qt5ct/qt6ct clients can refresh while open. Qt may take a few seconds. Reopen GTK 2 clients and Dolphin windows launched with the old stylesheet. |
 | Firefox and Libadwaita | Follow the OS light/dark preference where supported. Browser profiles, extensions and site colors remain under application control. |

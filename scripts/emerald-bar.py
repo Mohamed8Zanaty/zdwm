@@ -69,12 +69,7 @@ def launch(*args):
 
 
 def term(*args):
-    cmd = ["alacritty"]
-    cfg = Path(os.getenv("ZDWM_GEN", R / "config/alacritty")) / "alacritty.toml"
-    if "ZDWM_GEN" not in os.environ and cfg.exists():
-        cmd += ["--config-file", cfg]
-    cmd += terminal_options(settings())
-    launch(*cmd, "-e", *args)
+    launch("kitty", *terminal_options(settings()), *args)
 
 
 def menu(title, items, style=""):

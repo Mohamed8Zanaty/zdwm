@@ -205,7 +205,18 @@ class Panels:
                 if search.text().lower() not in f"{group} {name} {key}".lower():
                     continue
                 found.append((i, group, name, key))
-            fill(view, [(name, group, key or "Disabled") for _, group, name, key in found])
+            names = {
+                "File manager": "Files · "
+                + ("Yazi" if self.c["files"] == "zdwm-files" else self.c["files"]),
+                "Terminal": "Terminal · " + self.c["terminal"],
+            }
+            fill(
+                view,
+                [
+                    (names.get(name, name), group, key or "Disabled")
+                    for _, group, name, key in found
+                ],
+            )
 
         def modify(mode):
             d = copy.deepcopy(self.c)
@@ -541,7 +552,7 @@ class Panels:
                     if text == "No changes" or not self.ask(f"{action} {n}?", text):
                         return
                     # Keep the authoritative second XBPS prompt on a terminal.
-                    sp.Popen(["alacritty", "--hold", "-e", "sudo", *cmd], start_new_session=True)
+                    sp.Popen(["kitty", "--hold", "sudo", *cmd], start_new_session=True)
 
                 self.task(lambda: output(cmd[0], "-n", *cmd[1:]), confirm)
             except (OSError, ValueError) as e:
@@ -551,10 +562,10 @@ class Panels:
         for action in ("Search", "Info", "Install", "Update", "Remove"):
             b = button(action, lambda s=action: execute(s))
             if action in ("Install", "Update", "Remove") and not all(
-                shutil.which(k) for k in ("alacritty", "sudo", "xbps-remove", "xbps-install")
+                shutil.which(k) for k in ("kitty", "sudo", "xbps-remove", "xbps-install")
             ):
                 b.setEnabled(False)
-                b.setToolTip("Requires sudo, Alacritty and XBPS")
+                b.setToolTip("Requires sudo, Kitty and XBPS")
             add(row, b)
         add(card, name, row, result)
 
@@ -710,7 +721,7 @@ class Panels:
                 "NetworkManager",
                 ["nmcli", "device", "status"],
                 "network",
-                ["nmcli", "rofi", "alacritty"],
+                ["nmcli", "rofi", "kitty"],
             ),
             (
                 "Bluetooth · BlueZ",

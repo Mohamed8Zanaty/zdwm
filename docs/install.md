@@ -31,17 +31,20 @@ The exact checks live in [dependencies.py](../zdwm/dependencies.py) and [install
 
 - Build tools include a C toolchain, make, pkg-config, the X11, Xft, Xinerama, XI, Xrender, Xext, Fontconfig, FreeType and Pango development headers. Install `base-devel` for a basic toolchain.
 - The shared backend needs `python3-tomli-w`. The editor uses Void's split `python3-pyside6-widgets` package.
-- The standard session expects Xorg, D-Bus, elogind, Rofi, Alacritty, feh, xprop, setxkbmap, xsetroot, xset, flock, xss-lock and i3lock or i3lock-color. Enable the services required by your existing Void setup. zdwm leaves runit service links alone.
+- The standard session expects Xorg, D-Bus, elogind, Rofi, Kitty, Yazi, feh, xprop, setxkbmap, xsetroot, xset, flock, xss-lock and i3lock or i3lock-color. Enable the services required by your existing Void setup. zdwm leaves runit service links alone.
 - Picom, Dunst, xsettingsd, qt5ct, qt6ct, Papirus, CopyQ, Flameshot, NetworkManager, BlueZ, PipeWire, WirePlumber, brightnessctl and playerctl add integrations. Individual tools may also use GObject bindings, pavucontrol, numlockx, redshift or a power profile provider.
-- Select installed fonts in Appearance and Bar. Noto Sans, Noto Sans Arabic and a monospace Nerd Font are recommended. A symbols package alone does not install JetBrains Mono. Set your preferred applications if Dolphin, Firefox, VSCodium or mpv are absent.
+- Select installed fonts in Appearance and Bar. Noto Sans, Noto Sans Arabic and a monospace Nerd Font are recommended. A symbols package alone does not install JetBrains Mono. Set your preferred applications if Firefox, VSCodium or mpv are absent.
 - For [popup typography](guide.md#popup-typography), use [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono/releases) or its Nerd Font edition. The full installer checks for missing fonts and offers available XBPS packages, including `font-firacode`. You can also put the JetBrains Mono TTF files in `~/.local/share/fonts/` and run `fc-cache`. Reopen the Control Center and check `zdwm doctor --theme`.
+
+See [Files and terminal](files.md) for the XBPS package list, the reversible upgrade and the separate per-user installation option.
 
 ## Application settings
 
 Before applying changes, zdwm saves the prior bytes and permissions of affected application files under `$XDG_STATE_HOME/zdwm/applications/` (normally `~/.local/state/zdwm/applications/`). Keep these backups private. Uninstall restores files that still match the recorded versions and leaves subsequent outside edits alone.
 
-- Alacritty 0.17 uses the first active TOML configuration or an explicit configured path. The installer adds stable imports from `~/.config/zdwm/live/`, clears overlapping local color tables and enables live reload. Personal font, padding, window, key and shell settings retain precedence. The first migration can reformat TOML and remove comments. Symlink destinations are refused.
-- The installer replaces the recognized Zanaty Fastfetch block in `~/.bashrc` or adds a conditional hook. The two-line Zanaty Starship preset receives a named palette. Other prompt layouts and unmarked VSCodium settings stay untouched.
+- Kitty includes the stable zdwm profile before your local settings. The Files launcher also loads the current file palette and the managed Yazi configuration. Existing Alacritty files and standalone Yazi preferences stay in place.
+- The directory association and VSCodium external terminal follow the desktop defaults. Existing explicit third-party terminal overrides take precedence.
+- The installer replaces the recognized Zanaty Fastfetch block in `~/.bashrc` or adds a conditional hook. The two-line Zanaty Starship preset receives a named palette. Other prompt layouts and unrelated VSCodium settings stay untouched.
 - The Qt option connects the user qt5ct and qt6ct appearance sections. Known Emerald KDE color overrides are migrated while unrelated KDE preferences remain in place. GTK uses XSettings. The session publishes the matching light/dark preference through GSettings where writable and restores the previous preference on normal exit.
 
 ## Start a session

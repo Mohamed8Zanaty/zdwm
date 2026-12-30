@@ -111,7 +111,7 @@ def menu():
     i = int(opt.stdout)
     check(0 <= i < len(lines), "Invalid selection")
     if i == len(lines) - 1:
-        sp.Popen(["dolphin", WALL], start_new_session=True)
+        sp.Popen(["xdg-open", WALL], start_new_session=True)
         return
     path = pics[i] if i < len(pics) else random.choice([p for p in pics if p.name != last])
     apply(path)

@@ -36,6 +36,7 @@ PATHS = {
     "Sound": "M3 9h4l5-5v16l-5-5H3zM16 9q3 3 0 6M19 6q6 6 0 12",
     "Connections": "M2 8q10-9 20 0M5 12q7-6 14 0M8 16q4-3 8 0M12 20h.1",
     "Notifications": "M5 16h14l-1-3V9a6 6 0 0 0-12 0v4zM10 20q2 2 4 0",
+    "File Manager": "M3 6h7l2 2h9v11H3zM3 10h18",
     "Terminal": "M3 4h18v16H3zM6 9l3 3-3 3M12 15h5",
     "Power": "M12 2v9M7 5a9 9 0 1 0 10 0",
     "System": "M5 5h14v14H5zM9 9h6v6H9zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M19 9h3M2 15h3M19 15h3",

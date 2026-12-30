@@ -28,7 +28,7 @@ PROFILES = CONFIG / "profiles"
 THEMES = ["emerald-midnight", "arctic-frost", "amethyst-dream", "desert-bloom"]
 LAYOUTS = ["Tile", "Floating", "Monocle"]
 MODULES = "cpu ram temp wifi bt volume light battery keys music bell clock power".split()
-APPS = dict(terminal="alacritty", files="dolphin", browser="firefox", editor="codium", player="mpv")
+APPS = dict(terminal="kitty", files="zdwm-files", browser="firefox", editor="codium", player="mpv")
 # Values are booleans, strings, (default, min, max), or choices with default first.
 PAGES = {
     "Appearance": {
@@ -119,7 +119,29 @@ PAGES = {
             numlock=["Unchanged", "On", "Off"],
         ),
     },
-    "Applications": {"Preferred applications": APPS},
+    "Applications": {
+        "Preferred applications": {k: v for k, v in APPS.items() if k not in ("files", "terminal")}
+    },
+    "File Manager": {
+        "Default application": dict(files=["zdwm-files", "dolphin"]),
+        "Directory view": dict(
+            show_hidden=False,
+            show_extensions=True,
+            show_parent=True,
+            show_preview=True,
+            preview_width=(42, 20, 65),
+            file_sort=["natural", "alphabetical", "mtime", "size", "extension"],
+            folders_first=True,
+            file_mouse=True,
+        ),
+        "Tabs": dict(new_tab=["Current folder", "Home"], restore_tabs=False),
+        "Archives": dict(
+            archive_paths=["Selected roots", "Full paths", "Flat"],
+            extract_to="",
+            archive_format=["zip", "7z", "tar.gz", "tar.xz", "tar.bz2", "tar"],
+        ),
+        "Files and drives": dict(confirm_trash=True, external_only=True),
+    },
     "Startup": {
         "Session processes": dict(picom=True, dunst=True, pipewire=True, copyq=True, tracker=True)
     },
@@ -148,7 +170,10 @@ PAGES = {
         ),
     },
     "Terminal": {
-        "Alacritty": dict(
+        "Kitty": dict(
+            terminal="kitty",
+            terminal_font="",
+            copy_on_select=False,
             terminal_theme=["Follow desktop", *THEMES],
             terminal_bg="",
             terminal_fg="",
@@ -180,7 +205,7 @@ COLORS = {k for k in FIELDS if k.endswith("_color")} | {
     "terminal_bg",
     "terminal_fg",
 }
-LOCAL = {"startup", "custom", *APPS}
+LOCAL = {"startup", "custom", "extract_to", *APPS}
 
 
 def defaults():
@@ -214,6 +239,9 @@ def validate(raw):
     cfg = defaults()
     require(type(raw) is dict and not raw.keys() - cfg.keys(), "Unknown setting or profile format")
     cfg.update(raw)
+    # Existing installations may have a custom launcher. Keep it usable.
+    if cfg["terminal"] == "alacritty":
+        cfg["terminal"] = "kitty"
     require(
         type(cfg["version"]) is int and cfg["version"] in (1, 2), "Unsupported settings version"
     )
@@ -221,7 +249,9 @@ def validate(raw):
     for k, spec in FIELDS.items():
         v = cfg[k]
         valid = type(v) is type(default_value(spec))
-        if valid and isinstance(spec, list):
+        if k == "files":
+            command(v)
+        elif valid and isinstance(spec, list):
             valid = v in spec
         if valid and isinstance(spec, tuple):
             valid = spec[1] <= v <= spec[2]
@@ -230,6 +260,10 @@ def validate(raw):
                 valid = not v or re.fullmatch("#[a-fA-F0-9]{6}", v)
             elif k in APPS:
                 command(v)
+            elif k == "extract_to":
+                valid = not v or (v.isprintable() and Path(v).is_absolute() and len(v) < 4096)
+            elif k == "terminal_font" and not v:
+                valid = True
             elif k == "wallpaper":
                 valid = not v or (
                     v.isprintable()

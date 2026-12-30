@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Yazi
+Icon=yazi
+TryExec=zdwm-files
+Exec=zdwm-files %U
+Terminal=false
+StartupWMClass=zdwm-files
+NoDisplay=true
+MimeType=inode/directory;

@@ -180,21 +180,18 @@ def main():
                 notify("Wi-Fi off" if action == "off" else "Disconnected")
                 return
         else:
-            cmd = ["alacritty", "--title", "Emerald Wi-Fi"]
-            cfg = Path(os.getenv("ZDWM_GEN", ROOT / "config/alacritty")) / "alacritty.toml"
-            if "ZDWM_GEN" not in os.environ and cfg.is_file():
-                cmd += ["--config-file", str(cfg)]
+            cmd = ["kitty", "--title", "Emerald Wi-Fi"]
             settings = {}
             if "ZDWM_GEN" in os.environ:
                 settings = json.loads((THEME.parent / "status.json").read_text())
             cmd += terminal_options(settings)
-            sp.run(cmd + ["-e", sys.executable, str(SELF), "--connect", dev, action], check=True)
+            sp.run(cmd + [sys.executable, str(SELF), "--connect", dev, action], check=True)
             return
 
 
 if __name__ == "__main__":
     try:
-        for program in ["nmcli", "rofi", "alacritty"]:
+        for program in ["nmcli", "rofi", "kitty"]:
             if not shutil.which(program):
                 raise RuntimeError("Missing " + program)
         if not THEME.is_file():

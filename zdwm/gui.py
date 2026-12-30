@@ -3,6 +3,8 @@
 import copy
 import os
 import shutil
+import subprocess as sp
+import tomllib
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QThreadPool, QTimer
@@ -14,6 +16,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QGridLayout,
     QHBoxLayout,
+    QInputDialog,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
@@ -59,7 +62,13 @@ HELP = {
     "lock_minutes": "Zero disables idle locking. Suspend still uses xss-lock.",
     "display_sleep": "Minutes before DPMS sleeps. Zero disables the timer.",
     "tracker": "Start CourseTrack when ct is available.",
-    "terminal_theme": "Bash options apply to the managed Alacritty launch.",
+    "terminal_theme": "Choose Follow desktop for automatic palette updates.",
+    "terminal_font": "Leave blank to use the desktop monospace font.",
+    "extract_to": "Blank uses the current directory. Enter an absolute path.",
+    "external_only": "Limit mount actions to removable media. Mounted locations stay visible.",
+    "restore_tabs": "Reopen up to nine local folders on a launch without a path.",
+    "file_sort": "Size sorting calculates folder sizes on demand.",
+    "copy_on_select": "Also send mouse selections to the X clipboard.",
     "caps": "Remap Caps Lock for the current desktop.",
     "interval": "Seconds between status samples.",
     "blur": "Requires working GLX support in Picom.",
@@ -108,7 +117,17 @@ def pretty(k):
         "lock_minutes": "Auto-lock (minutes)",
         "follow_mouse": "Focus follows mouse",
         "icons": "Icon theme",
-        "files": "File manager",
+        "files": "Default file manager",
+        "file_mouse": "Mouse navigation",
+        "preview_width": "Preview width (%)",
+        "show_preview": "Show previews",
+        "show_parent": "Show parent folder",
+        "confirm_trash": "Confirm moves to trash",
+        "archive_paths": "Extraction paths",
+        "extract_to": "Extract to",
+        "terminal": "Terminal command",
+        "terminal_font": "Font family",
+        "external_only": "External devices only",
         "bt": "Bluetooth",
         "wifi": "Network",
         "cpu": "CPU",
@@ -238,9 +257,7 @@ class Center(QWidget, Panels):
             QTimer.singleShot(
                 0,
                 lambda: (
-                    self.scroll.ensureWidgetVisible(self.inputs[k])
-                    if k in self.inputs
-                    else None
+                    self.scroll.ensureWidgetVisible(self.inputs[k]) if k in self.inputs else None
                 ),
             )
 
@@ -277,9 +294,7 @@ class Center(QWidget, Panels):
     def reload(self):
         if self.busy:
             return
-        if self.c != self.saved and not self.ask(
-            "Discard the draft and read settings from disk?"
-        ):
+        if self.c != self.saved and not self.ask("Discard the draft and read settings from disk?"):
             return
         try:
             self.rev = store.revision()
@@ -347,7 +362,8 @@ class Center(QWidget, Panels):
             self.report.show()
             self.refresh(
                 f"Saved · {len(issues)} integration issues"
-                if issues else "Saved · next login for session options"
+                if issues
+                else "Saved · next login for session options"
                 if later or not os.getenv("ZDWM_SOCKET")
                 else f"Applied · {details[0]}"
             )
@@ -357,9 +373,7 @@ class Center(QWidget, Panels):
     def diff(self, c, base=None):
         base = self.c if base is None else base
         return "\n".join(
-            f"{pretty(k)}     {base.get(k)}   →   {v}"
-            for k, v in c.items()
-            if base.get(k) != v
+            f"{pretty(k)}     {base.get(k)}   →   {v}" for k, v in c.items() if base.get(k) != v
         )
 
     def ask(self, text, detail=""):
@@ -414,9 +428,7 @@ class Center(QWidget, Panels):
         QThreadPool.globalInstance().start(job)
 
     def closeEvent(self, event):
-        if self.busy or (
-            self.c != self.saved and not self.ask("Discard unsaved preferences?")
-        ):
+        if self.busy or (self.c != self.saved and not self.ask("Discard unsaved preferences?")):
             event.ignore()
         else:
             self.serial += 1
@@ -462,9 +474,7 @@ class Center(QWidget, Panels):
         self.p = palette(self.c)
         self.setStyleSheet(style(self.c))
         for i, name in enumerate(PATHS):
-            self.nav.item(i).setIcon(
-                icon(name, self.p["primary" if name == page else "muted"])
-            )
+            self.nav.item(i).setIcon(icon(name, self.p["primary" if name == page else "muted"]))
         self.body = box(margin=24, gap=14)
         header = add(box(True), label(page, "title"), None)
         if page in PAGES:
@@ -477,6 +487,8 @@ class Center(QWidget, Panels):
             self.overview()
         if page == "Appearance":
             self.appearance()
+        if page in ("File Manager", "Terminal"):
+            self.application_actions(page)
         if page in ("Windows", "Bar & workspaces"):
             self.diagram = Diagram(self.c, page != "Windows")
             add(self.body, self.diagram)
@@ -518,6 +530,77 @@ class Center(QWidget, Panels):
         add(self.body, None)
         self.scroll.verticalScrollBar().setValue(0)
 
+    def application_actions(self, page):
+        from . import files
+
+        def open_app():
+            try:
+                sp.Popen(
+                    ["zdwm", "launch", "terminal" if page == "Terminal" else "files"],
+                    start_new_session=True,
+                )
+            except OSError as exc:
+                self.error(exc)
+
+        def edit_places():
+            text, accepted = QInputDialog.getMultiLineText(
+                self,
+                "Bookmarks",
+                "One existing folder per line · saved immediately",
+                "\n".join(files.bookmarks()),
+            )
+            if accepted:
+                try:
+                    paths = [files.local(line) for line in text.splitlines() if line]
+                    if any(not path.is_dir() for path in paths):
+                        raise ValueError("Choose existing folders")
+                    files.save_places([str(path) for path in paths])
+                except (ValueError, OSError) as exc:
+                    self.error(exc)
+
+        def keys():
+            source = ROOT / "config/yazi/keymap.toml"
+            rows = tomllib.loads(source.read_text())["mgr"]["prepend_keymap"]
+            lines = [
+                "  ".join(row["on"] if isinstance(row["on"], list) else [row["on"]])
+                + "    "
+                + row["desc"]
+                for row in rows
+            ]
+            QInputDialog.getItem(
+                self,
+                "File manager shortcuts",
+                "F1 in Yazi lists all bindings. Alt+1–9 selects tabs. Delete moves to trash.",
+                lines,
+                0,
+                False,
+            )
+
+        def clear():
+            if self.ask("Clear cached Yazi preview images?"):
+                self.task(
+                    lambda: files.trim_cache(0),
+                    lambda size: self.refresh(f"Cleared {size / 1048576:.1f} MiB"),
+                )
+
+        card = self.card(
+            "Quick actions",
+            "Open uses saved settings. New Yazi windows pick up changes after Apply."
+            if page == "File Manager"
+            else "Keep personal overrides below the managed include in kitty.conf.",
+        )
+        row = add(
+            box(True), button("Open terminal" if page == "Terminal" else "Open files", open_app)
+        )
+        if page == "File Manager":
+            add(
+                row,
+                button("Bookmarks", edit_places),
+                button("Shortcuts", keys),
+                button("Clear previews", clear),
+            )
+        add(card, add(row, None))
+
     def field(self, parent, key, spec):
         value = self.c[key]
         row = box(True)
@@ -525,16 +608,22 @@ class Center(QWidget, Panels):
         reason = ""
         if key in DEPEND and not shutil.which(DEPEND[key]):
             reason = "Needs " + DEPEND[key]
-        if key == "battery_alerts" and not list(
-            Path("/sys/class/power_supply").glob("BAT*")
-        ):
+        if key == "battery_alerts" and not list(Path("/sys/class/power_supply").glob("BAT*")):
             reason = "No battery detected"
         if key == "lid" and not list(Path("/proc/acpi/button/lid").glob("*/state")):
             reason = "No ACPI lid available"
         if reason or key in HELP:
             add(detail, label(reason or HELP[key], "muted", True))
         row.layout().addWidget(detail, 1)
-        if key == "popup_font":
+        if key == "files":
+            values = {"Yazi": "zdwm-files"}
+            if shutil.which("dolphin"):
+                values["Dolphin"] = "dolphin"
+            if value not in values.values():
+                values[value] = value
+            widget = combo(list(values), next(k for k, v in values.items() if v == value))
+            widget.currentTextChanged.connect(lambda v: self.set(key, values[v]))
+        elif key == "popup_font":
             families = [typography.PRIMARY, typography.ALTERNATIVE]
             others = sorted((typography.installed() | {value}) - set(families))
             widget = combo(families + others, value)
@@ -568,18 +657,14 @@ class Center(QWidget, Panels):
                 add(row, slider)
         else:
             widget = QLineEdit(value)
-            widget.setFixedWidth(
-                201 if key not in COLORS and key != "wallpaper" else 140
-            )
+            widget.setFixedWidth(201 if key not in COLORS and key != "wallpaper" else 140)
             widget.setClearButtonEnabled(True)
             widget.setPlaceholderText("Theme default" if key in COLORS else "Automatic")
             widget.textChanged.connect(lambda v: self.set(key, v))
             if key in COLORS:
 
                 def choose():
-                    color = QColorDialog.getColor(
-                        QColor(widget.text() or self.p["primary"]), self
-                    )
+                    color = QColorDialog.getColor(QColor(widget.text() or self.p["primary"]), self)
                     if color.isValid():
                         widget.setText(color.name())
                         if key == "accent":
@@ -611,7 +696,9 @@ class Center(QWidget, Panels):
         reset.setAccessibleName("Reset popup typography to defaults")
         add(parent, add(box(True), label("Live preview", "heading"), None, reset))
         sample = box(margin=14, gap=8, role="sample")
-        sample.setStyleSheet(f"QFrame#sample {{ background:{self.p['elevated']}; border-radius:9px; }}")
+        sample.setStyleSheet(
+            f"QFrame#sample {{ background:{self.p['elevated']}; border-radius:9px; }}"
+        )
         self.preview = {
             "title": label("Z  /  POWER"),
             "button": label("   Lock"),
@@ -702,9 +789,7 @@ class Center(QWidget, Panels):
                 self.c.update(theme=n, accent="", mode="Automatic", wallpaper="")
                 self.open_page("Appearance")
                 self.refresh(
-                    "Preview · Apply to save or Cancel to undo"
-                    if self.c != self.saved
-                    else ""
+                    "Preview · Apply to save or Cancel to undo" if self.c != self.saved else ""
                 )
 
             w = button(

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Open [Yazi in Kitty](docs/files.md) with Super+E. Add a themed tab strip, previews, bookmarks, drive actions and selective archive extraction.
+- Add File Manager preferences, extend Terminal settings and provide a reversible installer upgrade. Keep Dolphin available as an optional fallback.
+
 ## 2.0.1
 
 - Give zdwm menus, status alerts and media overlays a shared JetBrains Mono type scale with Fira Code fallback. Preview the resolved family in **Appearance → Typography**, adjust size and weight, or reset popup settings independently of the desktop theme.

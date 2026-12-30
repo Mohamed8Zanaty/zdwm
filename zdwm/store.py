@@ -20,6 +20,7 @@ from .model import (
     FILE,
     GEN,
     HISTORY,
+    PAGES,
     PROFILES,
     STATE,
     defaults,
@@ -114,6 +115,14 @@ def contact(message):
         s.connect(address)
         s.sendall(message.encode())
         reply = s.recv(4096).decode()
+        if reply == "Unknown setting or profile format" and message.startswith("reload "):
+            # A pre-migration supervisor is pinned to its old model until login.
+            # The file profiles are already published. Report the pending window
+            # manager revision through doctor instead of discarding valid settings.
+            import sys
+
+            print("Desktop settings pending next login (older zdwm supervisor).", file=sys.stderr)
+            return
         require(reply == "ok", reply or "Session did not acknowledge the change")
 
 
@@ -202,13 +211,23 @@ def apply(cfg, expected=None, *, repair=False, live=True):
         # Omit the default so the running 2.0.0 supervisor can still read the projection.
         saved = c.copy()
         base = defaults()
-        for key in ("fastfetch", *CONTROLS):
+        for key in (
+            "fastfetch",
+            *CONTROLS,
+            "terminal_font",
+            "copy_on_select",
+            *(k for group in PAGES["File Manager"].values() for k in group if k != "files"),
+        ):
             if saved[key] == base[key]:
                 del saved[key]
         data = tomli_w.dumps(saved).encode()
         if old:
             try:
-                if load() == c and tomllib.loads(old.decode()).get("version") == 2:
+                if (
+                    load() == c
+                    and tomllib.loads(old.decode()).get("version") == 2
+                    and tomllib.loads(old.decode()).get("terminal") != "alacritty"
+                ):
                     data = old
             except ValueError:
                 if not repair:
@@ -220,8 +239,7 @@ def apply(cfg, expected=None, *, repair=False, live=True):
             plan.files.update(originals(qt_only=True))
         if before == rev and not plan.files and consistent(c):
             if live:
-                errors = integrations.terminal_errors(outputs, reload=True)
-                require(not errors, "\n".join(errors))
+                integrations.reload_kitty()
             return rev
         CONFIG.mkdir(mode=0o700, parents=True, exist_ok=True)
         previous = GEN.readlink() if GEN.is_symlink() else None
@@ -255,8 +273,7 @@ def apply(cfg, expected=None, *, repair=False, live=True):
                 write(FILE, data)
             if live:
                 contact("reload " + rev)
-                errors = integrations.terminal_errors(outputs, reload=True)
-                require(not errors, "\n".join(errors))
+                integrations.reload_kitty()
         except BaseException:
             for path in reversed(written):
                 original, content, mode = plan.files[path]
@@ -275,10 +292,7 @@ def apply(cfg, expected=None, *, repair=False, live=True):
                 FILE.unlink()
             if previous and live:
                 contact("reload " + (GEN / "wm").read_text().splitlines()[0].split()[1])
-                if (GEN / "colors.toml").exists():
-                    integrations.terminal_errors(
-                        {"colors.toml": (GEN / "colors.toml").read_text()}, reload=True
-                    )
+                integrations.reload_kitty()
             raise
         return rev
 
@@ -287,6 +301,9 @@ def initialize(source):
     """Migrate user-owned v1 selections once, without modifying the original files."""
     rev = revision()
     c = load()
+    # Only migrate the previous built-in default once. Respect a later switch back.
+    if rev and not (CONFIG / "live/kitty.conf").exists() and c["files"] == "dolphin":
+        c["files"] = "zdwm-files"
     legacy = STATE.parent / "zanaty-dwm"
     if not rev:
         last = legacy / "wallpaper-name"

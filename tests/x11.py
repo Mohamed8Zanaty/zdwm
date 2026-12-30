@@ -2,9 +2,12 @@
 
 # ruff: noqa: E402 -- import the selected installation after setting sys.path
 import os
+import shutil
 import subprocess as sp
 import sys
+import tempfile
 import time
+import zipfile
 from pathlib import Path
 
 assert os.environ["XDG_CURRENT_DESKTOP"] == "test" and os.environ["HOME"].endswith("/demo home")
@@ -89,13 +92,13 @@ def terminal_themes():
     cfg = load()
     cfg.update(smart_gaps=False, fade=False, opacity=100)
     store.apply(cfg)
-    term = sp.Popen(["alacritty", "-e", "sleep", "180"])
+    term = sp.Popen(["kitty", "sleep", "180"])
     try:
-        until(lambda: integrations.sockets())
+        until(lambda: list(integrations.kitty_processes()))
         for name in [*THEMES, THEMES[0]]:
             call("zdwm", "theme", "apply", name)
             wait(0.35)
-            assert not integrations.terminal_errors(render.render(load(), store.revision()))
+            assert (GEN / "kitty.conf").is_file()
             assert term.poll() is None
             p = render.PALETTES[name]
             assert active(20) == p["selection"].lower()
@@ -133,6 +136,39 @@ def terminal_themes():
     finally:
         term.terminate()
         term.wait(timeout=5)
+
+
+def archive_tabs(clients):
+    """Exercise the real fzf queue and Yazi key events inside the test display."""
+    with tempfile.TemporaryDirectory(dir=Path.home()) as tmp:
+        folder = Path(tmp)
+        dest = folder / "new folder"
+        dest.mkdir()
+        source = folder / "University.zip"
+        with zipfile.ZipFile(source, "w") as archive:
+            archive.writestr("NN/محاضرة 02.pdf", b"selected")
+            archive.writestr("Resources/skip.mp4", b"skip" * 100_000)
+        p = sp.Popen(["zdwm-files", source.as_uri()])
+        until(lambda: "0x" in clients())
+        wait(1.4)
+        key("Return")
+        wait(1)
+        key("Return")
+        wait(0.4)
+        key("ctrl+y")
+        wait(0.6)
+        key("ctrl+t")
+        key("Return")
+        key("ctrl+v")
+        wait(0.8)
+        key("Return")
+        target = dest / "محاضرة 02.pdf"
+        until(target.is_file)
+        assert list(dest.iterdir()) == [target] and target.read_bytes() == b"selected"
+        key("ctrl+shift+Tab")
+        key("q")
+        until(lambda: "0x" not in clients())
+        assert p.wait(timeout=5) == 0
 
 
 def test():
@@ -189,6 +225,24 @@ def test():
     assert "Control Center" in call("xprop", "-id", window, "_NET_WM_NAME")
     key("super+q")
     until(lambda: "0x" not in clients())
+    key("super+e")
+    until(lambda: "0x" in clients())
+    window = clients().split()[-1]
+    assert '"zdwm-files", "zdwm-files"' in call("xprop", "-id", window, "WM_CLASS")
+    wait(0.6)
+    key("ctrl+w")
+    assert window in clients()
+    key("q")
+    until(lambda: "0x" not in clients())
+    key("super+Return")
+    until(lambda: "0x" in clients())
+    window = clients().split()[-1]
+    assert "kitty" in call("xprop", "-id", window, "WM_CLASS").lower()
+    wait(0.4)
+    key("ctrl+d")
+    until(lambda: "0x" not in clients())
+    if size == "1920x1080":
+        archive_tabs(clients)
     w = Center("Appearance")
     w.error = lambda e: failures.append(str(e))
     w.ask = lambda *args: True
@@ -205,6 +259,18 @@ def test():
             assert b.sizeHint().width() <= b.width() + 3, (name, b.text())
         if name in ("Keyboard", "Windows", "Bar & workspaces"):
             shot(name.split()[0])
+    w.navigate("File Manager")
+    w.inputs["preview_width"].setValue(49)
+    w.inputs["files"].setCurrentText("Dolphin")
+    w.commit()
+    until(lambda: not w.busy)
+    assert load()["preview_width"] == 49
+    if shutil.which("dolphin"):
+        assert load()["files"] == "dolphin"
+    w.reset()
+    w.commit()
+    until(lambda: not w.busy)
+    assert load()["files"] == "zdwm-files"
     w.navigate("Appearance")
     w.set("inner_gap", 16)
     w.cancel()
@@ -305,10 +371,10 @@ def test():
                 p.terminate()
         log = p.communicate(timeout=4)[1]
         assert alive and "ERROR" not in log and "will have no effect" not in log, log
-    log = call("alacritty", "--config-file", GEN / "alacritty.toml", "-e", "/bin/true")
+    log = call("kitty", "--config", GEN / "kitty.conf", "/bin/true")
     assert "ERROR" not in log, log
     terminal_themes()
-    print(size, "15 pages, XKB, workspace clicks and hot reload passed", flush=True)
+    print(size, len(PATHS), "pages, XKB, workspace clicks and hot reload passed", flush=True)
 
 
 try:

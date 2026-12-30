@@ -13,6 +13,6 @@ make test
 make x11
 ```
 
-The build uses staging. The lifecycle test requires Void and the editor dependencies. The X11 suite additionally uses Xvfb, xauth, xdotool, libXtst, Rofi, feh, Picom, Dunst, xsettingsd, Alacritty and a working software GL stack. It creates a temporary home, a new X display and a private session bus. Do not invoke its Python driver against a real desktop. For a sanitizer run with Clang runtime libraries available, use `CC=clang SANITIZE=1 ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 make x11`.
+The build uses staging. The lifecycle test requires Void and the editor dependencies. The X11 suite additionally uses Xvfb, xauth, xdotool, libXtst, Rofi, feh, Picom, Dunst, xsettingsd, Kitty, Yazi and their [file tools](docs/files.md) and a working software GL stack. It creates a temporary home, a new X display and a private session bus. Do not invoke its Python driver against a real desktop. For a sanitizer run with Clang runtime libraries available, use `CC=clang SANITIZE=1 ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 make x11`.
 
 Include test results and limitations in your pull request. Use isolated screenshots for visual changes. Exclude local logs, device identifiers, real network names, startup commands, credentials and private paths.

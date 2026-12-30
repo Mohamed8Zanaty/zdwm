@@ -14,8 +14,12 @@ from zdwm.bindings import entries
 from zdwm.model import load
 
 cfg = load()
+labels = {
+    "Terminal": "Terminal · " + cfg["terminal"],
+    "File manager": "Files · " + ("Yazi" if cfg["files"] == "zdwm-files" else cfg["files"]),
+}
 rows = [
-    f"{key or 'Disabled':32} {group:15} {name}"
+    f"{key or 'Disabled':32} {group:15} {labels.get(name, name)}"
     for group, name, key in entries(cfg)
     if name not in ("Control Center", "Toggle fullscreen")
     or os.getenv("ZDWM_GEN")

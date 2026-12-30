@@ -1,6 +1,5 @@
 """Resolve popup fonts once per settings change, outside the status polling path."""
 
-import json
 import re
 import subprocess
 from functools import lru_cache
@@ -62,7 +61,11 @@ def runtime_fonts(settings):
 def terminal_options(settings):
     """Scope overrides to the bar's resource monitor and nmcli credential prompt."""
     fonts = runtime_fonts(settings)
-    family = json.dumps(fonts["families"][0], ensure_ascii=False)
-    options = [f"font.{style}.family={family}" for style in ("normal", "bold", "italic")]
-    options += [f'font.normal.style="{fonts["body"]["weight"]}"', f'font.size={fonts["size"]}.0']
-    return [arg for option in options for arg in ("-o", option)]
+    family = fonts["families"][0]
+    weight = fonts["body"]["weight"]
+    return [
+        "-o",
+        f"font_family=family='{family}' style='{weight}'",
+        "-o",
+        f"font_size={fonts['size']}",
+    ]

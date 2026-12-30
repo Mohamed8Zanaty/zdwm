@@ -165,7 +165,8 @@ def info():
         for p in (
             "picom",
             "dunst",
-            "alacritty",
+            "kitty",
+            "yazi",
             "pipewire",
             "python3-pyside6-widgets",
             "rofi",
@@ -256,11 +257,6 @@ def theme_report():
         verified.extend(plan.configured)
     for path in plan.files:
         failed.append(f"Application configuration differs · {path}")
-    if integrations.sockets() and integrations.supports_ipc():
-        errors = integrations.terminal_errors(files)
-        failed.extend(errors)
-        if not errors:
-            verified.append("Alacritty live colors")
     if os.getenv("ZDWM_SOCKET"):
         if rev in probe("xprop", "-root", "_ZDWM_REVISION"):
             verified.append("dwm live revision")
@@ -292,7 +288,7 @@ def theme_report():
     else:
         notes.append("Session changes pending login")
     notes.append("Verified · " + ", ".join(verified))
-    notes.append("Alacritty · " + str(integrations.alacritty_path(c)))
+    notes.append("Kitty · " + str(GEN / "kitty.conf"))
     if c["gtk_theme"] and os.getenv("GTK_THEME"):
         notes.append("Next session · inherited GTK_THEME override")
     if c["gtk_theme"]:

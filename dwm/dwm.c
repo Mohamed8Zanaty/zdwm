@@ -460,10 +460,8 @@ emeraldtoggle(const Arg *unused)
     Client *c;
     time_t now;
     static const char *const command[] = {
-        "/bin/sh", "-c",
-        "exec alacritty "
-        "--class ZanatyScratch,zanaty-scratch --title 'Emerald Scratchpad' "
-        "-o window.dynamic_title=false -o font.size=12.0", NULL
+        "kitty", "--class", "ZanatyScratch", "--name", "zanaty-scratch",
+        "--title", "Emerald Scratchpad", NULL
     };
     Arg a = {.v = command};
     (void)unused;

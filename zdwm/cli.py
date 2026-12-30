@@ -23,6 +23,7 @@ from .system import doctor, theme_report
 def launch(item, c):
     if c["gtk_theme"] and os.getenv("GTK_THEME") in ("zdwm", "EmeraldMidnight", "EmeraldFirefox"):
         os.environ.pop("GTK_THEME", None)
+    os.environ["TERMINAL"] = command(c["terminal"])[0]
     p = palette(c)
     if item in ("menu", "run"):
         if shutil.which("rofi"):
@@ -56,9 +57,9 @@ def launch(item, c):
         args = ["flameshot", "full", "-p", folder]
     else:
         args = command(c[item])
-        if args == ["alacritty"]:
+        if args == ["kitty"]:
             if (c["prompt"], c["history"]) != ("Existing", "Existing"):
-                args += ["-e", "bash", "--rcfile", GEN / "bashrc"]
+                args += ["bash", "--rcfile", GEN / "bashrc"]
         if args == ["dolphin"] and c["qt_theme"]:
             args += ["-stylesheet", GEN / "dolphin.qss"]
     os.execvp(args[0], args)

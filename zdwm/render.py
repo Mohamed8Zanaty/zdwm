@@ -6,8 +6,7 @@ import re
 import tomllib
 from pathlib import Path
 
-import tomli_w
-
+from . import file_config
 from .bindings import entries, parse
 from .model import GEN, LAYOUTS, MODULES, ROOT, command, require
 from .typography import ROLES, description, resolve
@@ -118,37 +117,7 @@ def wm(c, p, revision):
 def terminal(c, p):
     if c["terminal_theme"] != "Follow desktop":
         p = palette(dict(c, theme=c["terminal_theme"], mode="Automatic", accent=""))
-    t = tomllib.loads((ROOT / "config/alacritty/alacritty.toml").read_text())
-    t["window"].update(
-        padding=dict(x=c["terminal_padding"], y=c["terminal_padding"]), opacity=c["opacity"] / 100
-    )
-    for k in ("normal", "bold", "italic"):
-        t["font"][k]["family"] = c["mono"]
-    t["font"]["size"] = float(c["terminal_size"])
-    t["cursor"]["style"]["shape"] = c["cursor_shape"]
-    t["scrolling"]["history"] = c["scrollback"]
-    names = "black red green yellow blue magenta cyan white".split()
-    t["general"] = dict(live_config_reload=True)
-    fg = c["terminal_fg"] or p["text"]
-    bg = c["terminal_bg"] or p["background"]
-    accent = dict(foreground=p["on_accent"], background=p["primary"])
-    selected = dict(foreground=p["text"], background=p["selection"])
-    t["colors"] = dict(
-        primary=dict(
-            background=bg, foreground=fg, dim_foreground=blend(fg, bg, 0.22), bright_foreground=fg
-        ),
-        cursor=dict(text=p["on_accent"], cursor=p["primary"]),
-        vi_mode_cursor=dict(text=p["background"], cursor=p["secondary"]),
-        search=dict(matches=selected, focused_match=accent),
-        hints=dict(start=accent, end=selected),
-        line_indicator=selected,
-        footer_bar=selected,
-        dim=dict(zip(names, [blend(col, bg, 0.2) for col in p["ansi"][:8]])),
-        selection=dict(background=p["selection"], text=p["text"]),
-        normal=dict(zip(names, p["ansi"][:8])),
-        bright=dict(zip(names, p["ansi"][8:])),
-    )
-    return tomli_w.dumps(t)
+    return file_config.kitty(c, p)
 
 
 def bashrc(c, p):
@@ -415,7 +384,7 @@ def render(c, revision):
         {
             "wm": wm(c, p, revision),
             "launcher.rasi": rasi,
-            "alacritty.toml": terminal(c, p),
+            "kitty.conf": terminal(c, p),
             "bashrc": bashrc(c, p),
             "dunstrc": notifications(c, p, fonts),
             "picom.conf": compositor(c, p),
@@ -444,9 +413,7 @@ def render(c, revision):
         all(re.fullmatch(r"#[0-9A-Fa-f]{6}", v) for k, v in p.items() if k != "ansi"),
         "Invalid palette",
     )
-    terminal_data = tomllib.loads(files["alacritty.toml"])
-    files["colors.toml"] = tomli_w.dumps({"colors": terminal_data.pop("colors")})
-    files["terminal.toml"] = tomli_w.dumps(terminal_data)
+    files.update(file_config.yazi(c, p))
     if c["fastfetch"]:
         files["fastfetch.enabled"] = "1\n"
     for key, text in files.items():
