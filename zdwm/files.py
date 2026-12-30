@@ -226,9 +226,10 @@ def locations(download=False):
             raise ValueError("No existing Downloads location. Use F9 to choose a folder.")
         return change(path)
     items = {f"{k}   {v}": v for k, v in paths.items()}
-    selected = pick(
-        "Places", [*items, "Trash", "Drives and mounts", "Add current directory", "Remove bookmark"]
-    )
+    actions = ["Drives and mounts", "Add current directory", "Remove bookmark"]
+    if not os.getenv("ZDWM_PICKER"):
+        actions.insert(0, "Trash")
+    selected = pick("Places", [*items, *actions])
     if selected == "Trash":
         emit("plugin", "trash")
     elif selected == "Drives and mounts":
@@ -446,6 +447,10 @@ def bus():
 
 
 def action(op, paths):
+    if op == "--open-with":
+        from .open_with import open_with
+
+        return open_with(Path(paths[0]))
     if op == "--bus":
         os.environ["PATH"] = (
             str(model.HOME / ".local/bin") + os.pathsep + os.environ.get("PATH", os.defpath)

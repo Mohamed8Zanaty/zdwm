@@ -12,9 +12,14 @@ image_bound = [8192, 8192]
 
 [opener]
 browse = [{ run = "zdwm-files --archive %s1", block = true, desc = "Browse and extract…" }]
+open = [{ run = "gio open -- %s1", orphan = true, desc = "Default application" }]
 edit = [
-  { run = "xdg-open %s1", orphan = true, desc = "Default application" },
+  { run = "gio open -- %s1", orphan = true, desc = "Default application" },
   { run = "zdwm-files --edit %s", block = true, desc = "Edit and wait" },
+]
+play = [
+  { run = "gio open -- %s1", orphan = true, desc = "Default application" },
+  { run = "mediainfo %s1; echo 'Press enter to exit'; read -r _", block = true, desc = "Show media info" },
 ]
 [open]
 prepend_rules = [

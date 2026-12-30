@@ -4,7 +4,7 @@ import tempfile
 import tomllib
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from zdwm import audio, integrations, model, render, session, store
 
@@ -59,6 +59,32 @@ class Integration(unittest.TestCase):
                 if hasattr(mod, k):
                     self.enterContext(patch.object(mod, k, v))
         self.enterContext(patch.dict(os.environ, ZDWM_SOCKET=""))
+
+    def test_notification_icons_follow_desktop(self):
+        before = model.defaults()
+        store.apply(before)
+        config = model.GEN / "dunstrc"
+        self.assertIn("enable_recursive_icon_lookup = true", config.read_text())
+        self.assertIn('icon_theme = "Papirus-Dark, Papirus, hicolor"', config.read_text())
+
+        after = dict(before, icons="Adwaita")
+        store.apply(after)
+        self.assertIn('icon_theme = "Adwaita, hicolor"', config.read_text())
+        supervisor = session.Session(before, False)
+        for name in ("settings", "dunst"):
+            child = Mock()
+            child.poll.return_value = None
+            supervisor.children[name] = child
+        with (
+            patch.object(session, "GEN", model.GEN),
+            patch.object(supervisor, "color_scheme"),
+            patch.object(session, "run") as run,
+        ):
+            supervisor.desktop(after, before)
+            run.assert_called_once_with("dunstctl", "reload", config)
+            run.reset_mock()
+            supervisor.desktop(after, after)
+            run.assert_not_called()
 
     def test_imports_and_rollback(self):
         path = self.cfg.parent / "kitty/kitty.conf"

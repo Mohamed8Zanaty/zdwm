@@ -8,6 +8,11 @@ REQUIRED = {
     "make": "make",
     "Xorg": "xorg-server",
     "dbus-run-session": "dbus",
+    "dbus-update-activation-environment": "dbus",
+    "/usr/libexec/xdg-desktop-portal": "xdg-desktop-portal",
+    "/usr/libexec/xdg-desktop-portal-gtk": "xdg-desktop-portal-gtk",
+    "ffprobe": "ffmpeg6",
+    "ya": "yazi",
     "kitty": "kitty",
     "yazi": "yazi",
     "7z": "7zip",
@@ -36,6 +41,7 @@ REQUIRED = {
     "i3lock": "i3lock-color",
 }
 OPTIONAL = {
+    "exiftool": "exiftool",
     "xsettingsd": "xsettingsd",
     "xinput": "xinput",
     "pactl": "pulseaudio-utils",

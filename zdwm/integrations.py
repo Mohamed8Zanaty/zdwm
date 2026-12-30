@@ -8,7 +8,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import model
+from . import model, picker_config
 from .model import require
 from .render import palette
 
@@ -199,6 +199,7 @@ class Plan:
 def plan(c, files):
     cfg, live = model.CONFIG.parent, model.CONFIG / "live"
     result = Plan()
+    picker_config.configure(result, c["picker_enabled"])
     p = palette(c)
     result.add("Kitty", live / "kitty.conf", lambda _: files["kitty.conf"])
     result.add("Yazi", live / "files.conf", lambda _: files["files.conf"])
@@ -230,7 +231,11 @@ def plan(c, files):
             key = f"{ct}/{ct}.conf"
             if shutil.which(ct) or (cfg / key).exists():
                 result.add(
-                    ct, cfg / key, lambda text, key=key: qt_config(text, files["xdg/" + key])
+                    ct,
+                    cfg / key,
+                    lambda text, key=key: picker_config.qt_dialogs(
+                        qt_config(text, files["xdg/" + key]), c["picker_enabled"]
+                    ),
                 )
             else:
                 result.unsupported.append(ct)
@@ -241,6 +246,11 @@ def plan(c, files):
                 lambda text: kde_config(text, files["xdg/kdeglobals"]),
             )
         result.reopen.append("Dolphin with a loaded stylesheet")
+    else:
+        for ct in ("qt5ct", "qt6ct"):
+            path = cfg / ct / (ct + ".conf")
+            if path.is_file() and not path.is_symlink():
+                result.add(ct, path, lambda text: picker_config.qt_dialogs(text, False))
     if c["gtk_theme"]:
         result.configured.append("GTK 2/3/4")
         result.reopen.append("GTK 2")

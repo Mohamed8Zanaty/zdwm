@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.1.0] - 2026-12-30
+
+- Integrate Kitty and Yazi with the desktop.
+- Add tab navigation and selective archive extraction.
+- Add a floating Yazi XDG FileChooser picker and Open With integration.
+- Extend installer, migration, configuration and integration tests.
+
+
 ## Unreleased
 
 - Open [Yazi in Kitty](docs/files.md) with Super+E. Add a themed tab strip, previews, bookmarks, drive actions and selective archive extraction.

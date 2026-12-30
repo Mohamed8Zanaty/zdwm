@@ -5,6 +5,7 @@ typedef struct {
         padding, hide, pinned, indicator, height, pad, follow, center, floating,
         fullscreen, title, symbol, previews, touch, alt, pertag;
     int taglayout[9], order[13], nmods;
+    int pickerwidth, pickerheight, pickercenter;
     unsigned int nrules, count;
     Rule rules[64];
     char classes[64][256], labels[9][32], font[320], palette[17][3][8], revision[65];
@@ -67,7 +68,12 @@ parseprefs(FILE *f, Preferences *p)
         }
         if(fscanf(f,"%3u%10lu",&k->mod,&k->keysym)!=2 || (k->mod & ~77U)) return 0;
     }
-    return fscanf(f," %u",&i)==1 && i==2026;
+    if(fscanf(f," %u",&i)!=1 || i!=2026) return 0;
+    /* Earlier ZDWM2 projections end here. */
+    int n=fscanf(f," %3d %3d %1d",&p->pickerwidth,&p->pickerheight,&p->pickercenter);
+    return n==EOF || (n==3 && p->pickerwidth>=30 && p->pickerwidth<=100
+        && p->pickerheight>=30 && p->pickerheight<=100
+        && (p->pickercenter==0 || p->pickercenter==1));
 }
 
 static int
@@ -76,6 +82,7 @@ readprefs(void)
     Preferences p={.border=2,.snap=32,.bar=1,.top=1,.master=55,.masters=1,
         .inner=10,.outer=10,.smart=1,.hide=1,.pinned=1,.height=32,.pad=7,
         .follow=1,.center=1,.fullscreen=1,.symbol=1,.previews=1,.touch=1,
+        .pickerwidth=70,.pickerheight=65,.pickercenter=1,
         .count=LENGTH(defaults),.nmods=13};
     unsigned int i,j;
     const char *path=getenv("ZDWM_WM_CONFIG");

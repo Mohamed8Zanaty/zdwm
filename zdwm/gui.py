@@ -118,6 +118,13 @@ def pretty(k):
         "follow_mouse": "Focus follows mouse",
         "icons": "Icon theme",
         "files": "Default file manager",
+        "picker_enabled": "Enable Yazi file picker",
+        "picker_width": "Floating width (%)",
+        "picker_height": "Floating height (%)",
+        "picker_center": "Center window",
+        "picker_preview": "Show previews",
+        "picker_remember": "Remember last directory",
+        "picker_hidden": "Show hidden files",
         "file_mouse": "Mouse navigation",
         "preview_width": "Preview width (%)",
         "show_preview": "Show previews",
@@ -487,6 +494,8 @@ class Center(QWidget, Panels):
             self.overview()
         if page == "Appearance":
             self.appearance()
+        if page == "File Picker":
+            self.picker_actions()
         if page in ("File Manager", "Terminal"):
             self.application_actions(page)
         if page in ("Windows", "Bar & workspaces"):
@@ -529,6 +538,46 @@ class Center(QWidget, Panels):
             self.services()
         add(self.body, None)
         self.scroll.verticalScrollBar().setValue(0)
+
+    def picker_actions(self):
+        def restore():
+            self.set("picker_enabled", False)
+            self.open_page("File Picker")
+            self.refresh("Apply to restore graphical dialogs")
+
+        def trial(kind):
+            parent = str(int(self.winId()))
+            self.task(
+                lambda: sp.check_output(
+                    [ROOT / "bin/zdwm", "picker", kind, parent], text=True, timeout=600
+                ).strip(),
+                self.refresh,
+            )
+
+        card = self.card(
+            "Test the desktop portal",
+            "Tests use saved settings. No file is saved or sent. After first enabling, "
+            "log in again and restart Firefox.",
+        )
+        add(
+            card,
+            add(
+                box(True),
+                button("Test single file", lambda: trial("single")),
+                button("Test multiple files", lambda: trial("multiple")),
+                None,
+            ),
+        )
+        add(
+            card,
+            add(
+                box(True),
+                button("Test folder", lambda: trial("folder")),
+                button("Test Save As", lambda: trial("save")),
+                None,
+            ),
+        )
+        add(card, add(box(True), button("Restore graphical file picker", restore), None))
 
     def application_actions(self, page):
         from . import files

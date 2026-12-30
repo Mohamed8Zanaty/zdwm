@@ -216,6 +216,7 @@ def apply(cfg, expected=None, *, repair=False, live=True):
             *CONTROLS,
             "terminal_font",
             "copy_on_select",
+            *(k for group in PAGES["File Picker"].values() for k in group),
             *(k for group in PAGES["File Manager"].values() for k in group if k != "files"),
         ):
             if saved[key] == base[key]:

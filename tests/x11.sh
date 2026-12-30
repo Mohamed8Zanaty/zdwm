@@ -20,7 +20,11 @@ cleanup() {
     python3 -c 'import shutil,sys; shutil.rmtree(sys.argv[1])' "$tmp"
 }
 trap cleanup EXIT
-for size in 1366x768 1920x1080; do
+for size in 1366x768 1920x1080 2700x900; do
+    if [ "$size" = 2700x900 ] && ! command -v xrandr >/dev/null; then
+        echo "Skipping two-monitor test because xrandr is unavailable"
+        continue
+    fi
     Xvfb -displayfd 3 -screen 0 "${size}x24" -auth "$XAUTHORITY" -nolisten tcp -noreset 3>"$tmp/display-$size" &
     xpid=$!
     for _ in {1..100}; do
@@ -31,7 +35,17 @@ for size in 1366x768 1920x1080; do
     [[ "$number" =~ ^[0-9]+$ ]] && kill -0 "$xpid" || exit 1
     export DISPLAY=":$number"
     xauth add "$DISPLAY" . "$cookie"
-    dbus-run-session -- python3 tests/x11.py "$size"
+    picker_args=()
+    if [ "$size" = 2700x900 ]; then
+        xrandr --setmonitor First 1600/400x900/225+0+0 screen
+        xrandr --setmonitor Second 1100/275x750/188+1600+0 none
+        picker_args=(--monitors)
+    elif [ "${ZDWM_PICKER_ONLY:-0}" != 1 ]; then
+        dbus-run-session -- python3 tests/x11.py "$size"
+        # Xvfb -noreset retains the previous manager's properties after logout.
+        xprop -root -remove _NET_SUPPORTING_WM_CHECK -remove _ZDWM_REVISION
+    fi
+    XDG_CURRENT_DESKTOP=dwm dbus-run-session -- python3 tests/picker_x11.py "${picker_args[@]}"
     kill "$xpid"
     wait "$xpid" || true
     xpid=

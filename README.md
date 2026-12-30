@@ -8,6 +8,10 @@
 
 A keyboard-driven X11 desktop for Void Linux. Keep dwm's tiling workflow and adjust the bar, gaps, shortcuts and colors in **zdwm Control Center**. The desktop keeps running when you close the editor.
 
+## Release v2.1.0
+
+Kitty and Yazi integration, selective archive extraction, floating XDG FileChooser picker for supported applications, and Open With integration. See [file picker documentation](docs/picker.md) and [changelog](CHANGELOG.md).
+
 ## Install
 
 Start with a working Void X11 system, Git and Python 3.11 or newer. Run as your desktop user.
@@ -41,6 +45,8 @@ The installer [backs up and connects application settings](docs/install.md#appli
 ## Files and terminal
 
 **Super+E** opens Yazi in a dedicated Kitty window. **Super+Enter** opens Bash in Kitty. Both follow the desktop palette, including Emerald Midnight. Adjust the font, cursor, opacity, scrollback and clipboard in **Terminal**. In **File Manager**, switch back to an installed Dolphin, edit places, change the pane layout or enable tab restoration.
+
+Applications using the XDG FileChooser portal open a separate floating Yazi picker. Log in again after upgrading, then use `zdwm settings "File Picker"` to adjust the dialog or test it. **Esc** cancels and **Ctrl+Enter** confirms. Run `zdwm picker restore` to return to graphical dialogs. [File picker shortcuts and application support](docs/picker.md)
 
 - Use **Ctrl+T** and **Ctrl+Tab** to navigate independent tabs. A tenth folder opens another window. **F3** toggles previews, **F9** opens places and **F10** shows drives.
 - Press **Enter** on a ZIP, navigate inside, mark items with **Tab** and queue them with **Ctrl+Y**. Switch tabs and use **Ctrl+V** to extract just those entries. **Ctrl+E** chooses a destination directly. **F8** creates an archive.

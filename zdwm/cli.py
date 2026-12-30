@@ -73,6 +73,25 @@ def main():
     sub.add_parser("login", help="Select the desktop for the legacy v1 session entry").add_argument(
         "choice", choices=["zdwm", "legacy"]
     )
+    picker = sub.add_parser("picker", help="Manage or test the FileChooser portal")
+    picker.add_argument(
+        "action",
+        choices=[
+            "enable",
+            "restore",
+            "single",
+            "multiple",
+            "folder",
+            "folders",
+            "save",
+            "serve",
+            "check",
+            "gtk3",
+            "gtk4",
+            "qt",
+        ],
+    )
+    picker.add_argument("extra", nargs=argparse.REMAINDER)
     sub.add_parser("settings").add_argument("page", nargs="?", default="Overview")
     sub.add_parser("session").add_argument("--preview", action="store_true")
     sub.add_parser("shortcuts").add_argument("--list", action="store_true")
@@ -97,6 +116,40 @@ def main():
     args = parser.parse_args()
     require(os.geteuid() != 0, "Run as your desktop user")
     cmd = args.cmd
+    if cmd == "picker":
+        if args.action in ("enable", "restore"):
+            rev = store.revision()
+            store.apply(dict(load(), picker_enabled=args.action == "enable"), rev)
+            print("Saved. Restart Firefox and log in again for portal discovery.")
+            return
+        if args.action in ("gtk3", "gtk4", "qt"):
+            argv = args.extra
+            require(argv, "Specify an application to launch")
+            if load()["picker_enabled"]:
+                key, value = {
+                    "gtk3": ("GTK_USE_PORTAL", "1"),
+                    "gtk4": ("GDK_DEBUG", "portals"),
+                    "qt": ("QT_QPA_PLATFORMTHEME", "xdgdesktopportal"),
+                }[args.action]
+                os.environ[key] = value
+            os.execvp(argv[0], argv)
+        if args.action == "check":
+            from .picker import check_filter
+
+            return check_filter()
+        from .portal import Backend, test_dialog
+
+        if args.action == "serve":
+            return Backend().run()
+        code, results = test_dialog(args.action, int(args.extra[0]) if args.extra else 0)
+        print(
+            f"Selected {len(results.get('uris', []))} item(s)"
+            if code == 0
+            else "Cancelled"
+            if code == 1
+            else "Picker failed"
+        )
+        return int(code > 1)
     if cmd == "login":
         from .model import STATE
 

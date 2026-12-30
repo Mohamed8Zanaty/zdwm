@@ -10,6 +10,13 @@ function M:entry(job)
     local queue = os.getenv("ZDWM_QUEUE")
     if op == "open" then
         ya.emit(h and h.cha.is_dir and "enter" or "open", {})
+    elseif op == "open-with" then
+        if not h then return end
+        if tostring(h.url):sub(1, 1) == "/" then
+            ya.emit("shell", { "zdwm-files --open-with %h", block = true })
+        else
+            ya.emit("open", { interactive = true })
+        end
     elseif op == "copy" or op == "cut" or op == "clear" then
         if queue then os.remove(queue) end
         ya.emit(op == "clear" and "unyank" or "yank", { cut = op == "cut" })

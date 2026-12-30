@@ -18,6 +18,8 @@ The upgrade snapshots the managed files and links, builds a verified release and
 | Purpose | Void packages |
 | --- | --- |
 | Files and desktop integration | `kitty yazi xdg-utils file jq python3-gobject` |
+| Open With menu and image metadata | `rofi`, optional `exiftool` or `exiv2` |
+| File picker and graphical fallback | `dbus xdg-desktop-portal xdg-desktop-portal-gtk` |
 | Archive index, extraction and creation | `python3-libarchive-c 7zip fzf`, system libarchive and Python tarfile |
 | PDF, video, audio, SVG | `poppler ffmpeg6 resvg` |
 | Search, recent folders, X11 clipboard, drag source | `fd ripgrep zoxide xclip dragon` |
@@ -46,7 +48,7 @@ zdwm launch files
 xdg-open "$HOME"
 ```
 
-A file argument selects the file in its parent. Use `--` before a name beginning with a dash. URI handling accepts local `file://` paths, including UTF-8 escapes. `zdwm-files` always starts Yazi. `zdwm launch files`, Super+E and the `inode/directory` association follow **Control Center → File Manager**. Switching to an installed Dolphin leaves its settings and bookmarks intact. Individual file associations and graphical file chooser portals retain their own defaults.
+A file argument selects the file in its parent. Use `--` before a name beginning with a dash. URI handling accepts local `file://` paths, including UTF-8 escapes. `zdwm-files` always starts Yazi. `zdwm launch files`, Super+E and the `inode/directory` association follow **Control Center → File Manager**. Switching to an installed Dolphin leaves its settings and bookmarks intact. Individual file associations retain their defaults. [File Picker](picker.md) controls Open and Save dialogs independently.
 
 The session bus can activate a short-lived `org.freedesktop.FileManager1` service on demand for ShowFolders, ShowItems and ShowItemProperties. An application which already owns the bus name continues to handle requests until it exits. Browser behavior also depends on the browser and portal. Direct file paths and `--select` provide a fallback.
 
@@ -71,7 +73,7 @@ Spaces between keys mean successive presses. Uppercase letters require Shift. Th
 | Operations | Ctrl+C or y · Ctrl+X or x · Ctrl+V or p · Y | Copy files · cut · paste or extract queued items · clear queue |
 | Operations | a · Ctrl+Shift+N · F2 or r · A | Create file · directory · rename selection · bulk create |
 | Operations | Delete or d · Shift+Delete or D | Trash · permanent deletion with confirmation |
-| Operations | O or Shift+Enter · Alt+Enter or Tab · F4 · g v | Open with · properties · terminal here · VSCodium |
+| Operations | Shift+O · Shift+Enter · Alt+Enter or Tab · F4 · g v | Open With · Yazi actions · properties · terminal here · VSCodium |
 | Operations | g p · g s · − / _ | Inspect or set three octal permission digits · disk usage · absolute / relative symlink to copied files |
 | Operations | w then Enter or x | Inspect or cancel a background task |
 | Transfer | g y · g i · g r | Export file URIs · import clipboard files with confirmation · start an X11 drag |
@@ -83,9 +85,15 @@ Spaces between keys mean successive presses. Uppercase letters require Shift. Th
 | Archives | Enter or g a · F8 | Browse archive · compress selection |
 | General | F1 or ~ · Esc · q | Help · cancel or clear (twice in some inputs) · quit window |
 
-For bulk rename, select several entries and press F2. Edit one line per entry, save and close the editor, then review the changes. To restore trashed files, use **g t**, select the entries, press **O** and choose **Restore selected files**. The trash confirmation preference never suppresses permanent-delete confirmation. Native **P** explicitly forces overwrite. Use ordinary paste for collision handling.
+For bulk rename, select several entries and press F2. Edit one line per entry, save and close the editor, then review the changes. To restore trashed files, use **g t**, select the entries, press **Shift+Enter** and choose **Restore selected files**. The trash confirmation preference never suppresses permanent-delete confirmation. Native **P** explicitly forces overwrite. Use ordinary paste for collision handling.
 
 File copy and cut use Yazi's queue across tabs. **g y** exports actual local file URIs for compatible graphical applications. **g i** copies from a `text/uri-list` clipboard and asks before importing and replacing files. The **c** shortcuts transfer text. For terminal text selection with mouse reporting active, hold Shift while dragging.
+
+### Open With
+
+Press **Shift+O** on the highlighted file. The centered menu shows applications registered for its MIME type, including registered AppImages. The current default appears first with a **Default** label. Type to filter, use the arrow keys and Enter, or double-click a row. Esc closes the menu.
+
+Choose an application to open the file once. **Other Application** lists more installed applications that accept files. **Set as Default** asks which compatible application to save for that MIME type. File opens from **Enter** then use the saved association. **Reveal** opens the parent folder and **Show EXIF** shows image metadata using `exiftool` or `exiv2`. **Enter** and **g a** still browse archives. **Shift+Enter** opens Yazi’s native actions, including archive actions.
 
 ### Working with many folders
 

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Local file picker check</title>
+<h1>Local file picker check</h1>
+<p>Use disposable files. This page only counts selections. It has no upload form.</p>
+<p><label>Single file <input id="a" type="file"></label></p>
+<p><label>Multiple files <input id="b" type="file" multiple></label></p>
+<p><a id="c" download="page copy.txt" href="data:text/plain,disposable">Save a local text file</a></p>
+<output aria-live="polite">Waiting for a selection</output>
+<script>
+  document.addEventListener("change", ({ target }) => {
+    const count = target.files.length
+    document.querySelector("output").value = document.title = "Selected " + count
+  })
+  document.addEventListener("cancel", () => {
+    document.querySelector("output").value = "Cancelled or unchanged"
+  })
+</script>
+</html>

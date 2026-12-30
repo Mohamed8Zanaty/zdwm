@@ -140,3 +140,40 @@ def yazi(c, p):
             overlay(data, tomllib.loads(local.read_text()))
         files["yazi/" + name + ".toml"] = tomli_w.dumps(data)
     return files
+
+
+def picker(c, p):
+    # A separate keymap also keeps arbitrary normal-mode overrides out of dialogs.
+    folder = model.ROOT / "config/picker"
+    files = {
+        "picker/" + str(path.relative_to(folder)): path.read_text()
+        for path in folder.rglob("*")
+        if path.is_file()
+    }
+    preview = c["preview_width"] if c["picker_preview"] else 0
+    settings = tomllib.loads((model.ROOT / "config/yazi/yazi.toml").read_text())
+    settings.pop("open")
+    settings.pop("opener")
+    settings["mgr"] = dict(
+        ratio=[16, 84 - preview, preview],
+        sort_by=c["file_sort"],
+        sort_dir_first=True,
+        show_hidden=c["picker_hidden"],
+        mouse_events=["click", "scroll"],
+        linemode="size",
+    )
+    settings["preview"]["cache_dir"] = str(cache_dir())
+    files["picker/yazi.toml"] = tomli_w.dumps(settings)
+    files["picker/theme.toml"] = tomli_w.dumps(theme(p))
+    files["picker/plugins/media.yazi/main.lua"] = (
+        model.ROOT / "config/yazi/plugins/media.yazi/main.lua"
+    ).read_text()
+    files["picker/kitty.conf"] = (
+        kitty(dict(c, opacity=100, terminal_padding=8, terminal_fg="", terminal_bg=""), p)
+        + """clear_all_shortcuts yes
+map ctrl+shift+v paste_from_clipboard
+confirm_os_window_close 0
+remember_window_size no
+"""
+    )
+    return files

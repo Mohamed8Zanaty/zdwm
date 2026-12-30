@@ -111,7 +111,8 @@ def wm(c, p, revision):
     bindings = [parse(key) for _, _, key in entries(c)]
     rows.append(str(len(bindings)))
     rows.extend(f"{mask} {sym}" for mask, sym in bindings)
-    return "\n".join(rows) + "\n2026\n"
+    rows += ["2026", f"{c['picker_width']} {c['picker_height']} {int(c['picker_center'])}"]
+    return "\n".join(rows) + "\n"
 
 
 def terminal(c, p):
@@ -134,6 +135,13 @@ def bashrc(c, p):
 
 
 def notifications(c, p, fonts):
+    # A partial user theme can hide its system namesake in Dunst. Papirus
+    # variants share application icons with the base theme.
+    themes = [c["icons"]]
+    if c["icons"] in ("Papirus-Dark", "Papirus-Light"):
+        themes.append("Papirus")
+    if c["icons"] != "hicolor":
+        themes.append("hicolor")
     lines = [
         "[global]",
         f'''width = {c["width"]}
@@ -145,6 +153,8 @@ frame_width = 2
 corner_radius = {c["radius"]}
 font = {c["notification_font"]} {c["font_size"]}
 icon_position = {"left" if c["show_icons"] else "off"}
+enable_recursive_icon_lookup = true
+icon_theme = "{", ".join(themes)}"
 max_icon_size = 36
 notification_limit = 4
 progress_bar_min_width = 120
@@ -214,6 +224,7 @@ def compositor(c, p):
   { match = "!focused"; opacity = """
         + str(c["inactive_opacity"] / 100)
         + """; },
+  { match = "class_g = 'zdwm-yazi-picker'"; opacity = 1.0; },
   { match = "window_type = 'dock' || override_redirect || fullscreen"; shadow = false; corner-radius = 0; opacity = 1.0; }
 );
 """
@@ -414,6 +425,7 @@ def render(c, revision):
         "Invalid palette",
     )
     files.update(file_config.yazi(c, p))
+    files.update(file_config.picker(c, p))
     if c["fastfetch"]:
         files["fastfetch.enabled"] = "1\n"
     for key, text in files.items():

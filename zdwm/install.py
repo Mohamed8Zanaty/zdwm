@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import platform
+import shlex
 import shutil
 import subprocess as sp
 import sys
@@ -35,6 +36,9 @@ LINKS = {
     GUI.with_name("yazi.desktop"): CURRENT / "assets/yazi.desktop",
     DATA.parent / "dbus-1/services/org.freedesktop.FileManager1.service": CURRENT
     / "assets/org.freedesktop.FileManager1.service",
+    DATA.parent / "xdg-desktop-portal/portals/zdwm.portal": CURRENT / "assets/zdwm.portal",
+    DATA.parent / "dbus-1/services/org.freedesktop.impl.portal.desktop.zdwm.service": CURRENT
+    / "assets/org.freedesktop.impl.portal.desktop.zdwm.service",
     GUI: CURRENT / "assets/zdwm-control-center.desktop",
     DATA.parent / "icons/hicolor/scalable/apps/zdwm.svg": CURRENT / "assets/zdwm.svg",
     DATA.parent / "xsessions/zdwm.desktop": CURRENT / "assets/zdwm.desktop",
@@ -171,13 +175,14 @@ def build(folder, gui):
                 ".svg",
                 ".desktop",
                 ".service",
+                ".portal",
                 ".css",
                 ".rasi",
             } and f.name not in ("Makefile", "LICENSE", "zdwm", "zdwm-files"):
                 continue
             if (
                 directory == "config"
-                and f.relative_to(source).parts[0] not in ("kitty", "yazi")
+                and f.relative_to(source).parts[0] not in ("kitty", "yazi", "picker")
                 and f.name
                 not in (
                     "config.jsonc",
@@ -195,6 +200,11 @@ def build(folder, gui):
                 compile(dest.read_bytes(), str(dest), "exec")
             if f.suffix == ".sh":
                 sp.run(["bash", "-n", dest], check=True)
+    # D-Bus activation can precede the desktop's PATH setup.
+    service = "org.freedesktop.impl.portal.desktop.zdwm"
+    (folder / "assets" / (service + ".service")).write_text(
+        f"[D-BUS Service]\nName={service}\nExec={shlex.quote(str(CLI))} picker serve\n"
+    )
     if (ROOT / "LICENSE").is_file():
         shutil.copyfile(ROOT / "LICENSE", folder / "LICENSE")
     sp.run(["make", "-s", "-C", folder / "dwm"], check=True)
@@ -237,7 +247,7 @@ def publish(folder):
             switch(LAST, old)
         switch(CURRENT, folder)
         for p, target in LINKS.items():
-            if p == GUI and not gui:
+            if (p == GUI and not gui) or not target.exists():
                 if p in original:
                     p.unlink()
             elif not p.is_symlink():

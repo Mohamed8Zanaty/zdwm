@@ -13,6 +13,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from zdwm import model  # noqa: E402
 from zdwm.install import CURRENT, LAST, LINKS  # noqa: E402
+from zdwm.picker_config import firefox_profiles, portal_path  # noqa: E402
 from zdwm.store import digest, lock, switch, write  # noqa: E402
 
 
@@ -20,6 +21,8 @@ def paths():
     cfg = model.CONFIG.parent
     return [
         *LINKS,
+        portal_path(),
+        *firefox_profiles(),
         CURRENT,
         LAST,
         model.STATE / "source",

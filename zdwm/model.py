@@ -122,6 +122,15 @@ PAGES = {
     "Applications": {
         "Preferred applications": {k: v for k, v in APPS.items() if k not in ("files", "terminal")}
     },
+    "File Picker": {
+        "Desktop portal": dict(picker_enabled=True),
+        "Floating window": dict(
+            picker_width=(70, 30, 100),
+            picker_height=(65, 30, 100),
+            picker_center=True,
+        ),
+        "Navigation": dict(picker_preview=True, picker_remember=True, picker_hidden=False),
+    },
     "File Manager": {
         "Default application": dict(files=["zdwm-files", "dolphin"]),
         "Directory view": dict(

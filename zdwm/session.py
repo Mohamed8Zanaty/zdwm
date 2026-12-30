@@ -205,6 +205,7 @@ class Session:
                 "accent",
                 "bar_height",
                 "font_size",
+                "icons",
                 "dpi",
                 "arabic_font",
                 *PAGES["Appearance"]["Typography"],
@@ -385,6 +386,24 @@ def start_session(preview):
     c = load()
     apply(c, rev, live=False)
     environment(c)
+    if not preview:
+        # Import only the display and desktop lookup paths into the existing bus.
+        # D-Bus owns activation and uniqueness of the frontend and backends.
+        keys = (
+            "DISPLAY",
+            "XAUTHORITY",
+            "XDG_CURRENT_DESKTOP",
+            "XDG_SESSION_TYPE",
+            "XDG_DATA_DIRS",
+            "XDG_CONFIG_DIRS",
+            "XDG_CONFIG_HOME",
+            "XDG_DATA_HOME",
+            "XDG_STATE_HOME",
+            "XDG_RUNTIME_DIR",
+            "PATH",
+            "FONTCONFIG_FILE",
+        )
+        run("dbus-update-activation-environment", *(k for k in keys if os.environ.get(k)))
     os.chdir(HOME)
     with (
         tempfile.TemporaryDirectory(dir=os.getenv("XDG_RUNTIME_DIR"), prefix="zdwm-") as folder,

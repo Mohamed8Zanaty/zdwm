@@ -84,6 +84,8 @@ typedef struct {
 typedef struct Monitor Monitor;
 typedef struct Client Client;
 struct Client {
+	int picker;
+	Window pickerparent;
 	int emeraldpad;
 	const void *satrcmd;
 	char name[256];
@@ -522,6 +524,20 @@ applyrules(Client *c)
 				c->mon = m;
 		}
 	}
+	/* The instance carries only the numeric X11 parent supplied by the portal.
+	 * Resolve to a managed client before using it, even for a stale XID. */
+	if (!strcmp(class, "zdwm-yazi-picker")) {
+		Window id = None;
+		Client *parent = NULL;
+		if (sscanf(instance, "zdwm-yazi-picker-%8lx", &id) == 1)
+			parent = wintoclient(id);
+		if (!parent || !ISVISIBLE(parent))
+			parent = selmon->sel;
+		c->picker = c->isfloating = 1;
+		c->pickerparent = parent ? parent->win : None;
+		c->mon = parent ? parent->mon : selmon;
+		c->tags = c->mon->tagset[c->mon->seltags];
+	}
 	if (ch.res_class)
 		XFree(ch.res_class);
 	if (ch.res_name)
@@ -561,7 +577,12 @@ applysizehints(Client *c, int *x, int *y, int *w, int *h, int interact)
 		*h = bh;
 	if (*w < bh)
 		*w = bh;
-	if (resizehints || c->isfloating || !c->mon->lt[c->mon->sellt]->arrange) {
+	if (c->picker && !c->isfullscreen) {
+		*w = MAX(1, MIN(*w, m->ww - 2 * c->bw));
+		*h = MAX(1, MIN(*h, m->wh - 2 * c->bw));
+		*x = MAX(m->wx, MIN(*x, m->wx + m->ww - *w - 2 * c->bw));
+		*y = MAX(m->wy, MIN(*y, m->wy + m->wh - *h - 2 * c->bw));
+	} else if (resizehints || c->isfloating || !c->mon->lt[c->mon->sellt]->arrange) {
 		if (!c->hintsvalid)
 			updatesizehints(c);
 		/* see last two sentences in ICCCM 4.1.2.3 */
@@ -819,7 +840,7 @@ configurerequest(XEvent *e)
 
 	if ((c = wintoclient(ev->window))) {
 		/* Managed borders belong to dwm, including zero width in fullscreen. */
-		if (!c->isfullscreen && (c->isfloating || !c->mon->lt[c->mon->sellt]->arrange)) {
+		if (!c->picker && !c->isfullscreen && (c->isfloating || !c->mon->lt[c->mon->sellt]->arrange)) {
 			m = c->mon;
 			if (ev->value_mask & CWX) {
 				c->oldx = c->x;
@@ -1077,6 +1098,28 @@ expose(XEvent *e)
 		drawbar(m);
 }
 
+/* A picker follows its owner in the stack. An unrelated focused tile must
+ * still be usable even when it overlaps the floating dialog. */
+static void
+stackpickers(Monitor *m)
+{
+	Client *c, *selected = m->sel;
+	XWindowChanges wc;
+
+	if (!selected)
+		return;
+	if (selected->picker) {
+		XRaiseWindow(dpy, selected->win);
+		return;
+	}
+	wc.sibling = selected->win;
+	for (c = m->stack; c; c = c->snext)
+		if (c->picker && ISVISIBLE(c)) {
+			wc.stack_mode = c->pickerparent == selected->win ? Above : Below;
+			XConfigureWindow(dpy, c->win, CWSibling|CWStackMode, &wc);
+		}
+}
+
 void
 focus(Client *c)
 {
@@ -1099,6 +1142,7 @@ focus(Client *c)
 		XDeleteProperty(dpy, root, netatom[NetActiveWindow]);
 	}
 	selmon->sel = c;
+	stackpickers(selmon);
 	drawbars();
 }
 
@@ -1372,7 +1416,21 @@ manage(Window w, XWindowAttributes *wa)
 	attachstack(c);
 	XChangeProperty(dpy, root, netatom[NetClientList], XA_WINDOW, 32, PropModeAppend,
 		(unsigned char *) &(c->win), 1);
-	if (prefs.center && c->isfloating && !c->isfullscreen)
+	if (c->picker) {
+		Monitor *m = c->mon;
+		c->w = MAX(1, m->ww * prefs.pickerwidth / 100 - 2 * c->bw);
+		c->h = MAX(1, m->wh * prefs.pickerheight / 100 - 2 * c->bw);
+		c->x = m->wx;
+		c->y = m->wy;
+		if (prefs.pickercenter)
+			satrcenter(c);
+		if (c->pickerparent)
+			XSetTransientForHint(dpy, w, c->pickerparent);
+		if (selmon != m) {
+			unfocus(selmon->sel, 0);
+			selmon = m;
+		}
+	} else if (prefs.center && c->isfloating && !c->isfullscreen)
 		satrcenter(c);
 	emeraldidentify(c);
 	XMoveResizeWindow(dpy, c->win, c->x + 2 * sw, c->y, c->w, c->h); /* some windows require this */
@@ -1671,6 +1729,7 @@ restack(Monitor *m)
 				wc.sibling = c->win;
 			}
 	}
+	stackpickers(m);
 	XSync(dpy, False);
 	while (XCheckMaskEvent(dpy, EnterWindowMask, &ev));
 }
@@ -2081,6 +2140,7 @@ unmanage(Client *c, int destroyed)
 {
 	Monitor *m = c->mon;
 	XWindowChanges wc;
+	Client *parent = c->picker && c == selmon->sel ? wintoclient(c->pickerparent) : NULL;
 
 	detach(c);
 	detachstack(c);
@@ -2097,7 +2157,7 @@ unmanage(Client *c, int destroyed)
 		XUngrabServer(dpy);
 	}
 	free(c);
-	focus(NULL);
+	focus(parent && ISVISIBLE(parent) ? parent : NULL);
 	updateclientlist();
 	arrange(m);
 }

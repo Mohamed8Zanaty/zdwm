@@ -1,6 +1,7 @@
 [mgr]
 prepend_keymap = [
   { on = "<Enter>", run = "plugin desktop open", desc = "Enter folder or open file" },
+  { on = "O", run = "plugin desktop open-with", desc = "Open with an application" },
   { on = "<C-t>", run = "plugin desktop new", desc = "New tab" },
   { on = "<C-w>", run = "plugin desktop close", desc = "Close tab (keep last)" },
   { on = "<C-S-t>", run = "plugin desktop reopen", desc = "Reopen closed folder" },

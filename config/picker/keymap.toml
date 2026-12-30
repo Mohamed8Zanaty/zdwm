@@ -1,0 +1,46 @@
+[mgr]
+keymap = [
+  { on = "<Esc>", run = "app:quit", desc = "Cancel" },
+  { on = "q", run = "app:quit", desc = "Cancel" },
+  { on = "<C-c>", run = "app:quit", desc = "Cancel" },
+  { on = "<Enter>", run = "plugin picker enter", desc = "Enter directory or confirm" },
+  { on = "<C-Enter>", run = "plugin picker confirm", desc = "Confirm selection or current folder" },
+  { on = "<Space>", run = "plugin picker toggle", desc = "Mark or unmark" },
+  { on = "<C-a>", run = "plugin picker all", desc = "Mark all eligible items (multiple)" },
+  { on = "<C-u>", run = "escape --select", desc = "Clear selection" },
+  { on = "<C-h>", run = "hidden toggle", desc = "Toggle hidden files" },
+  { on = ".", run = "hidden toggle", desc = "Toggle hidden files" },
+  { on = "<C-l>", run = "cd --interactive", desc = "Edit location" },
+  { on = "<C-f>", run = "search --via=fd", desc = "Search names" },
+  { on = "<C-s>", run = "escape --search", desc = "End search" },
+  { on = "<A-Up>", run = "leave", desc = "Parent folder" },
+  { on = "<A-Left>", run = "back", desc = "Back" },
+  { on = "<A-Right>", run = "forward", desc = "Forward" },
+  { on = "<Left>", run = "leave", desc = "Parent folder" },
+  { on = "<Right>", run = "enter", desc = "Enter folder" },
+  { on = "<Down>", run = "arrow next", desc = "Next" },
+  { on = "<Up>", run = "arrow prev", desc = "Previous" },
+  { on = "h", run = "leave", desc = "Parent folder" },
+  { on = "l", run = "enter", desc = "Enter folder" },
+  { on = "j", run = "arrow next", desc = "Next" },
+  { on = "k", run = "arrow prev", desc = "Previous" },
+  { on = "<Home>", run = "arrow top", desc = "First" },
+  { on = "<End>", run = "arrow bot", desc = "Last" },
+  { on = "<PageUp>", run = "arrow -100%", desc = "Previous page" },
+  { on = "<PageDown>", run = "arrow 100%", desc = "Next page" },
+  { on = "<F1>", run = "help", desc = "Shortcuts" },
+  { on = "<F3>", run = "plugin picker preview", desc = "Toggle preview" },
+  { on = "<F6>", run = "plugin picker filter", desc = "Next file type" },
+  { on = "<F9>", run = "shell --block 'zdwm-files --places'", desc = "Places and bookmarks" },
+  { on = "<F10>", run = "shell --block 'zdwm-files --drives'", desc = "Drives" },
+]
+
+[input]
+prepend_keymap = [{ on = "<Esc>", run = "close", desc = "Cancel input" }]
+
+[confirm]
+keymap = [
+  { on = "y", run = "close --submit", desc = "Confirm overwrite" },
+  { on = "n", run = "close", desc = "Back" },
+  { on = "<Esc>", run = "close", desc = "Back" },
+]

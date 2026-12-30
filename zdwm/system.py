@@ -86,6 +86,20 @@ def doctor():
             issues.append("Generated settings need refresh")
         if not wall(c).is_file():
             issues.append("Wallpaper is unavailable")
+        if c["picker_enabled"]:
+            from .picker_config import ROUTE, portal_path
+
+            for file in (
+                DATA.parent / "xdg-desktop-portal/portals/zdwm.portal",
+                DATA.parent / "dbus-1/services/org.freedesktop.impl.portal.desktop.zdwm.service",
+            ):
+                if not file.is_file():
+                    issues.append("Missing picker registration · " + file.name)
+            if not portal_path().is_file() or ROUTE not in portal_path().read_text().splitlines():
+                issues.append("FileChooser route missing · run zdwm picker enable")
+            notes.append("File picker · Yazi · test with zdwm picker single")
+        else:
+            notes.append("File picker · graphical")
     except (OSError, ValueError) as e:
         issues.append(str(e))
     for root in [CONFIG, DATA, DATA.parent / "applications", HOME / ".local/bin"]:
