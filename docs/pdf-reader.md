@@ -95,10 +95,14 @@ Select a mark before changing its properties. In narrow windows the toolbar uses
 Each open document has its own session. Switching modes, navigating and changing themes leave the file untouched. Undoing back to the last successful save clears the asterisk. You can keep editing after saving.
 
 - **Save** embeds standard Highlight, Ink, Underline, StrikeOut and FreeText objects with vector appearances. The source stays selectable. Save As switches the active path and monitor to the new copy. Read-only, shared and multiply linked originals use Save As.
-- **Closing or replacing** a dirty document offers Save, Discard and Cancel. Escape and closing the prompt cancel the operation. A failed save keeps the document and edits open.
+- **Closing or replacing** a document with unsaved annotations opens the prompt with **Save** focused. **Tab** and **Shift+Tab** move the outline and colored fill. **Enter** activates the highlighted action, even when the pointer rests over another button. **Discard** closes without saving. **Cancel**, **Escape** or closing the prompt keeps the document and edits open. A failed save also keeps your edits.
 - **Overwriting** uses a directory lock, a staged PDF, syntax and annotation checks, a private backup and atomic replacement. Each overwrite retains `$XDG_STATE_HOME/zdwm/pdf-backups/<timestamp>/original.pdf` and a `path` record. Copy the backup to a new location before restoring it. Review backup disk use periodically.
 - **Crash recovery** writes annotation changes to `$XDG_STATE_HOME/zdwm/pdf/recovery/` after a short pause. Separate locks protect concurrent readers. Reopen the same file and choose Restore, Discard or Later. Restore stages edits in memory. Save explicitly to commit them. A crash can lose the latest unflushed input. Recovery restores pending marks and settings. The full undo stack lasts for the open session.
 - **External changes** suspend reload while edits are pending. Recovery checks the canonical path, device, inode, size and timestamps. Mismatched records stay private and are never applied automatically. If another writer replaced the file, use Save As with a new name. If it rewrote the pinned input in place, retain the journal and recover the original bytes before attempting a merge.
+
+| Save focused | Discard focused | Cancel focused |
+| --- | --- | --- |
+| ![Save in green](screenshots/pdf-focus-save.png) | ![Discard in red](screenshots/pdf-focus-discard.png) | ![Cancel in the secondary accent](screenshots/pdf-focus-cancel.png) |
 
 | Dark reading | Saved PDF reopened in MuPDF |
 | --- | --- |

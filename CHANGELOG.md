@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.4.1] - 2027-01-02
+
+- Give Save initial focus when closing a PDF with unsaved annotations. Only the focused action has a colored fill and outline, even when the pointer hovers over a different button.
+
 ## [2.4.0] - 2027-01-01
 
 - Drag to erase parts of handwriting or complete objects in the original Zathura view. Each gesture has one undo step.
