@@ -28,6 +28,8 @@ test -L "$HOME/.local/bin/zdwm"
 unlink "$HOME/.local/bin/zdwm"
 ./install.sh --minimal
 test ! -e "$XDG_DATA_HOME/applications/zdwm-control-center.desktop"
+printf '[Ink]\npins = ["#4179ab"]\n' > "$XDG_CONFIG_HOME/zdwm/pdf-tools.toml"
+cp "$XDG_CONFIG_HOME/zdwm/pdf-tools.toml" "$work/pins.toml"
 zdwm login zdwm
 test "$(cat "$XDG_STATE_HOME/zdwm/login")" = zdwm
 zdwm login legacy
@@ -52,6 +54,10 @@ target=$(readlink "$XDG_DATA_HOME/zdwm/current")
 test "$(readlink "$XDG_DATA_HOME/zdwm/current")" = "$target"
 ./install.sh --upgrade
 test -x "$HOME/.local/bin/zdwm-zathura"
+for module in pdf_preferences pdf_toolbar pdf_eraser; do
+    test -f "$XDG_DATA_HOME/zdwm/current/zdwm/$module.py"
+done
+cmp "$work/pins.toml" "$XDG_CONFIG_HOME/zdwm/pdf-tools.toml"
 test "$(grep -c '^include ' "$XDG_CONFIG_HOME/zathura/zathurarc")" = 1
 grep -q '^set zoom-step 12$' "$XDG_CONFIG_HOME/zathura/zathurarc"
 grep -q '^application/pdf=zdwm-zathura.desktop;' "$XDG_CONFIG_HOME/mimeapps.list"

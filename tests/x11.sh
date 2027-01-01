@@ -43,6 +43,9 @@ for size in 1366x768 1920x1080 2700x900; do
     xauth add "$DISPLAY" . "$cookie"
     if [ "$size" = 1366x768 ] && [ "${ZDWM_PICKER_ONLY:-0}" != 1 ]; then
         ZDWM_PDF_TEST_HOME="$HOME" XDG_CURRENT_DESKTOP=dwm GSK_RENDERER=cairo dbus-run-session -- python3 tests/pdf_x11.py
+        # Run palette tests with fresh settings inside the disposable home.
+        mv "$HOME/.config/zdwm/pdf-tools.toml" "$tmp/first-session.toml"
+        ZDWM_PDF_TEST_HOME="$HOME" XDG_CURRENT_DESKTOP=dwm GSK_RENDERER=cairo dbus-run-session -- python3 tests/pdf_brush_x11.py
     fi
     picker_args=()
     if [ "$size" = 2700x900 ]; then

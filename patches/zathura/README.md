@@ -21,6 +21,14 @@ Run `make build` on Void for a staged build. To use an offline source archive se
 
 For updates, check Void's source checksum and plugin ABI, rebase the small patch on the new archive and update the version directory and pin together. Run `make test build` and `make x11` on Void. The latter uses Xvfb, GTK 3 screen capture for tests, xdotool and a private session bus. It checks window identity, viewport pixels, embedded objects, recovery, replacement and desktop integration. See the [reader guide](../../docs/pdf-reader.md) for rollback.
 
+## Erasing and brush settings
+
+The bridge passes the page widget scale and Shift state alongside the existing pointer coordinates. The synchronous render path uses the same rotation and overlay callback as cached pages. This keeps fragments visible when removing a mark baked into the renderer's page surface.
+
+- [Eraser geometry](../../zdwm/pdf_eraser.py) intersects each candidate segment with the swept brush, including stroke width and reported pressure. Partial mode keeps the remaining runs as standard Ink. Markup uses PDF quadrilaterals. A gesture records only changed positions and marks for undo.
+- A hit on embedded ink temporarily moves editable marks on that page into the preview. Untouched appearance streams return on release. Standard vector appearance streams carry stroke shape. An optional pressure array allows further editing of variable-width strokes.
+- [Toolbar controls](../../zdwm/pdf_toolbar.py) use native GTK widgets inside the overlay. [Tool preferences](../../zdwm/pdf_preferences.py) use locked, atomic TOML updates through the existing settings infrastructure. The installer includes these modules automatically and the bridge fingerprint triggers a rebuild.
+
 ## Licensing
 
 [Zathura](2026.12.22/Zathura.LICENSE) and Girara use the Zlib license. Preserve upstream copyright and license notices and identify the altered build. The bridge is Zlib-licensed. The repository contains no upstream PDF engine binaries. Local builds use separately packaged components including MuPDF (AGPL-3.0-only), Poppler (GPL), PyGObject (LGPL), Pycairo (LGPL/MPL) and pikepdf (MPL-2.0). Their licenses continue to apply. Review the corresponding source and redistribution obligations before distributing combined binaries.

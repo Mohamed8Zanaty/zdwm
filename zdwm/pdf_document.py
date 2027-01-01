@@ -139,6 +139,11 @@ class Mark:
         ctx.save()
         rgb = [v / 255 for v in bytes.fromhex(self.color[1:])]
         if self.opacity < 1:
+            # Clip the opacity group to the mark instead of allocating a
+            # full-page intermediate surface for every translucent stroke.
+            for left, t, r, b in self.rects:
+                ctx.rectangle(left - 1, t - 1, r - left + 2, b - t + 2)
+            ctx.clip()
             ctx.push_group()
         ctx.set_source_rgb(*rgb)
         ctx.set_line_width(self.width)
@@ -169,7 +174,7 @@ class Mark:
                 ctx.set_source_rgb(1, 1, 1)
                 ctx.paint()
                 ctx.set_source_rgb(*rgb)
-                ctx.rectangle(left, t, 3, b - t)
+                ctx.rectangle(left, t, self.width, b - t)
                 ctx.fill()
                 ctx.set_source_rgb(*(v * 0.48 for v in rgb))
                 ctx.move_to(left + 6, t + 3)
@@ -207,14 +212,19 @@ class Mark:
         )
         if self.kind == "Ink":
             obj.InkList = [flat(self.points)]
+            # Standard Ink and vector AP remain usable by any viewer. The
+            # optional samples let this editor reconstruct variable widths.
+            if self.pressure:
+                obj.ZDWMPressure = list(self.pressure)
             obj.BS = pdf.Dictionary(W=self.width, S=pdf.Name.S)
         elif self.kind == "FreeText":
+            obj.BS = pdf.Dictionary(W=self.width, S=pdf.Name.S)
             obj.Contents = self.text
             obj.DA = "/Helv 13 Tf 0 g"
         else:
             obj.QuadPoints = flat(quads)
         # Keep the editable stroke size even for markup with a custom appearance.
-        if self.kind in ("Underline", "StrikeOut"):
+        if self.kind in ("Highlight", "Underline", "StrikeOut"):
             obj.BS = pdf.Dictionary(W=self.width, S=pdf.Name.S)
         # Embed a small vector appearance stream, including shaped note glyphs.
         data = io.BytesIO()
@@ -228,6 +238,16 @@ class Mark:
         with pdf.open(data) as appearance:
             obj.AP = pdf.Dictionary(N=doc.copy_foreign(appearance.pages[0].as_form_xobject()))
         return doc.make_indirect(obj)
+
+
+@dataclass(frozen=True)
+class Change:
+    """Only the marks removed and inserted, in their respective page order."""
+
+    page: int
+    before: tuple
+    after: tuple
+    hidden: tuple = ()
 
 
 class Document:
@@ -255,6 +275,7 @@ class Document:
         self.saved = ({}, set())
         self.marks = {}
         self.removed = set()
+        self._imported = {}
 
     def close(self):
         self.pdf.close()
@@ -280,39 +301,57 @@ class Document:
         pos = next((i for i, m in enumerate(marks) if m is before), len(marks))
         if before == after:
             return
-        self.redo.clear()
-        self.perform((index, pos, before, after))
+        change = Change(
+            index,
+            ((pos, before),) if isinstance(before, Mark) else (),
+            ((pos, after),) if after is not None else (),
+            (before,) if isinstance(before, int) else (),
+        )
+        self.apply([change])
+        self.record([change])
 
-    def perform(self, action, reverse=False):
-        index, pos, before, after = action
-        if reverse:
-            before, after = after, before
-        marks = self.marks.setdefault(index, [])
-        if isinstance(before, int):
-            self.removed.add((index, before))
-        elif before is not None:
-            marks.pop(pos)
-        if isinstance(after, int):
-            self.removed.discard((index, after))
-        elif after is not None:
-            marks.insert(pos, after)
-        (self.redo if reverse else self.undo).append(action)
+    def record(self, changes):
+        self.redo.clear()
+        self.undo.append(tuple(changes))
+
+    def apply(self, changes, reverse=False):
+        for change in changes:
+            n = change.page
+            marks = self.marks.setdefault(n, [])
+            before, after = change.before, change.after
+            if reverse:
+                before, after = after, before
+            for pos, _ in reversed(before):
+                marks.pop(pos)
+            for pos, mark in after:
+                marks.insert(pos, mark)
+            for i in change.hidden:
+                if reverse:
+                    self.removed.discard((n, i))
+                else:
+                    self.removed.add((n, i))
 
     def history(self, redo):
         actions = self.redo if redo else self.undo
-        if actions:
-            action = actions.pop()
-            self.perform(action, not redo)
-            return action[0]
+        if not actions:
+            return ()
+        changes = actions.pop()
+        self.apply(changes, not redo)
+        (self.undo if redo else self.redo).append(changes)
+        return tuple(change.page for change in changes)
 
     def matrix(self, index):
         return page_matrix(self.pdf.pages[index], self.view.get_page(index).get_size())
 
     def embedded(self, index, i):
         a = self.pdf.pages[index].obj.Annots[i]
-        kind = str(a.Subtype)[1:]
         matrix = self.matrix(index)
         matrix.invert()
+        return self.decode(a, matrix)
+
+    @staticmethod
+    def decode(a, matrix):
+        kind = str(a.Subtype)[1:]
 
         def point(x, y):
             return matrix.transform_point(float(x), float(y))
@@ -330,11 +369,26 @@ class Document:
         width = max(0.1, min(64, float(a.get("/BS", {}).get("/W", 1))))
         opacity = float(a.get("/CA", 0.42 if kind == "Highlight" else 1))
         if kind == "Ink":
-            return [
-                Mark.ink(color, width, pairs(line), opacity)
-                for line in a.get("/InkList", [])
-                if len(line) >= 4
-            ]
+            lines = a.get("/InkList", [])
+            samples = a.get("/ZDWMPressure", None)
+            strokes = []
+            for line in lines:
+                if len(line) < 4:
+                    continue
+                pressure = ()
+                if (
+                    len(lines) == 1
+                    and isinstance(samples, pdf.Array)
+                    and len(samples) * 2 == len(line)
+                ):
+                    try:
+                        values = tuple(float(v) for v in samples)
+                        if all(0 < v <= 1 for v in values):
+                            pressure = values
+                    except (TypeError, ValueError):
+                        pass
+                strokes.append(Mark.ink(color, width, pairs(line), opacity, pressure))
+            return strokes
         if "/QuadPoints" in a:
             pts = pairs(a.QuadPoints)
             if pts and len(pts) % 4 == 0:
@@ -343,24 +397,42 @@ class Document:
 
     def editable(self, index, i):
         annots = self.pdf.pages[index].obj.get("/Annots", [])
-        a = annots[i]
+        return self.can_edit(annots[i], {a.IRT.objgen for a in annots if "/IRT" in a})
+
+    @staticmethod
+    def can_edit(a, replies):
         return (
             str(a.get("/Subtype"))[1:] in TYPES
             and not int(a.get("/F", 0)) & (1 | 2 | 32 | 64 | 128 | 512)
             and "/Popup" not in a
             and "/IRT" not in a
-            and not any(other.get("/IRT") == a for other in annots)
+            and a.objgen not in replies
         )
+
+    def erasable(self, index):
+        """Decode original vectors lazily and retain at most three pages."""
+        if index not in self._imported:
+            annots = self.pdf.pages[index].obj.get("/Annots", [])
+            replies = {a.IRT.objgen for a in annots if "/IRT" in a}
+            if len(self._imported) >= 3:
+                del self._imported[next(iter(self._imported))]
+            matrix = self.matrix(index)
+            matrix.invert()
+            self._imported[index] = {
+                i: group
+                for i, a in enumerate(annots)
+                if self.can_edit(a, replies) and (group := self.decode(a, matrix))
+            }
+        return self._imported[index]
 
     def find(self, index, x, y):
         for mark in reversed(self.marks.get(index, ())):
             if mark.hit(x, y):
                 return mark, mark
-        annots = self.pdf.pages[index].obj.get("/Annots", [])
-        for i in reversed(range(len(annots))):
-            if (index, i) in self.removed or not self.editable(index, i):
+        for i, group in reversed(self.erasable(index).items()):
+            if (index, i) in self.removed:
                 continue
-            for mark in self.embedded(index, i):
+            for mark in group:
                 if mark.hit(x, y):
                     return i, mark
         return None
@@ -371,12 +443,12 @@ class Document:
             self.replace(index, found[0], None)
         return bool(found)
 
-    def filtered(self, index, stream):
+    def filtered(self, index, stream, hidden):
         # Only needed to hide a mark already present in the plugin surface.
         with pdf.new() as tmp:
             tmp.pages.append(self.pdf.pages[index])
             page = tmp.pages[0]
-            page.Annots = [a for i, a in enumerate(page.Annots) if (index, i) not in self.removed]
+            page.Annots = [a for i, a in enumerate(page.Annots) if i not in hidden]
             tmp.save(stream)
 
     def serialize(self, path):

@@ -21,6 +21,27 @@ The installer builds a private Zathura executable, checks its plugin and publish
 
 The [build notes](../patches/zathura/README.md) list Void packages, the source pin, offline builds and licensing. Editing uses GTK 4, Python, PyGObject, Pycairo, Poppler GLib and pikepdf. Use one Zathura PDF plugin. The tested backend is `zathura-pdf-mupdf` 2026.12.23.
 
+## Erase part of a stroke
+
+Press **E**, hold the left button and drag. **Partial** is the default. Move across multiple strokes in one pass. Cutting the middle of a stroke leaves two independent fragments. Press **Ctrl+Z** once to restore the whole gesture, or **Ctrl+Shift+Z** to reapply it. A miss leaves history and the PDF unchanged.
+
+- Right-click **Erase** and choose **Partial Eraser** or **Object Eraser**. The mode button also switches between them. Object mode removes whole marks or strokes along the drag.
+- The two-tone circle shows the brush footprint. Adjust its diameter with **[** and **]** or the toolbar controls. The range is 2–120 logical screen pixels. Zoom in to work on smaller details. Pen and marker widths are independent.
+- Freehand pen and marker strokes split at the cut. Text markup is trimmed in its marked bands. Partial mode leaves notes alone. Use **V** then **Delete** to remove a selected note.
+
+![The circular eraser cuts several strokes and part of a circle in a generated notebook](screenshots/pdf-eraser.png)
+
+## Pin study colors
+
+Select a drawing tool, then click a circle to use its color immediately. The ring marks the active color. Pen starts with red, blue and green. Highlight starts with yellow, mint and pink.
+
+- Click **+** beside the swatches to pin a color. Click the color preview to open the GTK picker, choose a preset or enter a six-digit HEX value including the leading `#`. Adjust opacity and choose **Apply**.
+- Right-click a swatch to edit it, remove it or restore the current tool's default colors. Drag a swatch left or right to reorder it. Scroll the color strip horizontally when the row fills up.
+- Press **1–9** for the corresponding pin. **C** changes the active color and opacity without adding a pin. Color changes affect subsequent marks. To change an existing mark, select it explicitly with **V** first.
+- Use **H** and drag to highlight text or mark a scanned region. Hold **Shift** while dragging with **H** selected to draw a translucent freehand stroke. The highlighter width controls this freehand brush. Text selection follows the glyph bounds. The note width controls its accent stripe.
+
+![Pinned color context menu in the native GTK toolbar](screenshots/pdf-palette.png)
+
 ## Keyboard and pointer controls
 
 | Both modes | Action |
@@ -56,9 +77,12 @@ The [build notes](../patches/zathura/README.md) list Void packages, the source p
 | U / S | Underline or strike through selectable text |
 | T | Click to write or edit a note. Enter applies the text |
 | V | Select a mark. Enter edits a selected note |
-| E / Delete | Click a mark to erase it or delete the selection |
+| E | Switch to the eraser, then drag continuously |
+| Delete | Delete the selected mark |
+| Shift+drag with Highlight | Draw freehand highlighter ink |
+| 1–9 | Choose a pinned color in toolbar order |
 | C | Choose a swatch or enter a hex color, adjust opacity and apply |
-| [ / ] | Decrease or increase thickness |
+| [ / ] | Decrease or increase active tool size |
 | Ctrl+Z / Ctrl+Shift+Z | Undo or redo |
 | Space+drag / middle drag | Pan temporarily |
 | Tab | Hide or show the toolbar while editing |
@@ -82,6 +106,8 @@ Each open document has its own session. Switching modes, navigating and changing
 
 ## Desktop settings
 
+The reader keeps the last tool, eraser mode and diameter, pin order, colors, widths and opacities in `$XDG_CONFIG_HOME/zdwm/pdf-tools.toml` (normally `~/.config/zdwm/pdf-tools.toml`). Settings are shared across documents when you start a new session. They stay separate from the PDF, theme and crash journals. Changing a tool preference does not create a PDF edit. Explicit pen and highlight defaults in Control Center take effect in new sessions.
+
 Run `zdwm settings "PDF Reader"` for defaults, keyboard help and **Reset page**. Use **Apply** to persist changes. **Leave system default** stops managing PDF associations and retains the current choice.
 
 ![PDF Reader settings in the Control Center](screenshots/pdf-settings.png)
@@ -94,9 +120,9 @@ Run `zdwm settings "PDF Reader"` for defaults, keyboard help and **Reset page**.
 ## Limits and troubleshooting
 
 - Run `zdwm-zathura --version`, `xdg-mime query default application/pdf`, `gio mime application/pdf` and `zdwm doctor --theme`. Expect the zdwm native build, one PDF plugin and, by default, `zdwm-zathura.desktop`. Check that `~/.local/bin` is on PATH. Remove any personal F8 mapping that runs the retired editor.
-- Editing requires a local, unencrypted PDF without signatures, signature fields or certification restrictions. Protected annotations and linked discussions are excluded. Imported multi-stroke groups can be erased as a unit. Scans require an OCR layer for text markup. Notes accept up to 160 characters. Hardware pressure depends on the GTK input device and driver.
+- Editing requires a local, unencrypted PDF without signatures, signature fields or certification restrictions. Protected annotations and linked discussions are excluded. The eraser edits supported PDF annotations, including previously saved Ink. It cannot remove flattened marks, page graphics or unsupported drawing types. Imported custom appearances may change when edited. Pressure is preserved for strokes with saved samples. Scans require an OCR layer for text markup. Notes accept up to 160 characters. Hardware pressure depends on the GTK input device and driver.
 - Use Ctrl+S or Ctrl+Shift+S for annotations. Reopen the saved PDF before printing or using upstream export commands that read the original backend document. Dark mode can change some vector and mixed content.
-- The first edit initializes Python and checks the PDF. Saves rewrite the document and need space for the output and backup. The directory lock coordinates zdwm writers. An unrelated process can still race the final file operation.
+- The first edit initializes Python and checks the PDF. A heavily annotated page can take longer to prepare for its first eraser gesture. Saves rewrite the document and need space for the output and backup. The directory lock coordinates zdwm writers. An unrelated process can still race the final file operation.
 
 ## Rollback and removal
 

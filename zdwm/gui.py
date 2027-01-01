@@ -508,7 +508,8 @@ class Center(QWidget, Panels):
                 label(
                     "F8  Edit or return     Ctrl+R  Dark pages     Tab  Index     F11  Fullscreen\n"
                     "H  Highlight     P  Pen     E  Erase     T  Note     U  Underline     S  Strike\n"
-                    "V  Select     Delete  Remove     C  Color     [ ]  Width     Tab  Toolbar     Esc  Cancel or exit\n"
+                    "V  Select     Delete  Remove     C  Color     1–9  Pinned colors     [ ]  Tool size\n"
+                    "Shift+drag  Freehand highlight     Right-click eraser  Mode     Tab  Toolbar     Esc  Cancel\n"
                     "Ctrl+Z / Ctrl+Shift+Z  Undo / Redo     Ctrl+S / Ctrl+Shift+S  Save / Save As",
                     wrap=True,
                 ),

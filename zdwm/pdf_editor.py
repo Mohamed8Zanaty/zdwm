@@ -2,7 +2,6 @@
 
 import math
 import os
-import re
 import tempfile
 from dataclasses import replace
 
@@ -11,7 +10,9 @@ import gi
 
 from . import model, render
 from .pdf_document import Document, Mark, identity, selection
+from .pdf_eraser import Eraser
 from .pdf_recovery import Journal, restore
+from .pdf_toolbar import BrushControls, button
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
@@ -26,27 +27,9 @@ TOOLS = {
     "u": ("Underline", "Underline"),
     "s": ("StrikeOut", "Strike"),
 }
-COLORS = (
-    "#ffdc49",
-    "#48cf81",
-    "#21d4dc",
-    "#4090ff",
-    "#ef4444",
-    "#ff9034",
-    "#a277ff",
-    "#ff80b4",
-    "#000000",
-    "#ffffff",
-)
 
 
-def button(label, tip, callback):
-    b = Gtk.Button(label=label, tooltip_text=tip, focusable=False)
-    b.connect("clicked", lambda *_: callback())
-    return b
-
-
-class Session:
+class Session(BrushControls):
     def __init__(self, window, view, path):
         self.doc = Document(path)
         self.journal = Journal(self.doc.path)
@@ -63,13 +46,8 @@ class Session:
             window.get_display(), self.css, Gtk.STYLE_PROVIDER_PRIORITY_USER
         )
         c = model.load()
-        p = render.palette(c)
-        self.tool = "Ink"
-        self.width = c["pen_width"]
-        self.colors = {kind: c["pen_color"] or p["primary"] for kind, _ in TOOLS.values()}
-        self.colors["Highlight"] = c["highlight_color"] or p["warning"]
-        self.opacity = {kind: 1.0 for kind in self.colors}
-        self.opacity["Highlight"] = 0.42
+        self.eraser = None
+        self.freehand = False
         self.visible = c["pdf_toolbar"]
         self.theme()
         self.monitor = Gio.File.new_for_path(str(model.CONFIG)).monitor_directory(
@@ -83,16 +61,19 @@ class Session:
             b = button(label, f"{label} ({k.upper()})", lambda name=kind: self.choose(name))
             self.buttons[kind] = b
             self.bar.append(b)
-        self.swatch = button("●", "Color and opacity (C)", self.palette)
-        self.swatch.set_name("swatch")
+        self.setup_brushes(c)
+        self.minus = button("−", "Thinner ([)", lambda: self.thickness(-1))
+        self.plus = button("+", "Thicker (])", lambda: self.thickness(1))
         self.size = Gtk.Label()
         self.back = button("↶", "Undo (Ctrl+Z)", lambda: self.history(False))
         self.forward = button("↷", "Redo (Ctrl+Shift+Z)", lambda: self.history(True))
         for widget in (
-            self.swatch,
-            button("−", "Thinner ([)", lambda: self.thickness(-1)),
+            self.port,
+            self.add_pin,
+            self.mode,
+            self.minus,
             self.size,
-            button("+", "Thicker (])", lambda: self.thickness(1)),
+            self.plus,
             self.back,
             self.forward,
             button("Save", "Save (Ctrl+S)", self.save),
@@ -117,7 +98,9 @@ class Session:
         self.update()
 
     def resize(self, adjustment):
-        compact = adjustment.get_page_size() < 795
+        width = adjustment.get_page_size()
+        compact = width < 892
+        self.port.set_max_content_width(max(82, int(width) - (447 if compact else 798)))
         if compact != self.compact:
             self.compact = compact
             for key, (kind, label) in TOOLS.items():
@@ -157,10 +140,13 @@ class Session:
           min-height: 22px; min-width: 14px; transition: background-color 100ms ease;
         }}
         .mark-panel.compact button {{padding:4px;min-width:12px;}}
+        .mark-panel button.add-pin {{border: 1px solid {p["muted"]};border-radius: 50%;padding: 0; min-width: 22px; min-height:22px; margin:4px;}}
+        .mark-panel drawingarea {{color:{p["text"]};}}
+        .brush-menu contents {{background:{p["surface"]};padding: 2px;}}
         .mark-panel entry text, .mark-panel scale value {{color:{p["text"]};}}
         .mark-panel entry text selection {{background:{p["primary"]};color:{p["on_accent"]};}}
         .mark-panel button:hover, #mark-dialog button:hover {{background: {p["hover"]};}}
-        .mark-panel button.active, .mark-panel button.active label, #mark-dialog button.active, #mark-dialog button.active label
+        .mark-panel button.active, .mark-panel button.active > label, #mark-dialog button.active, #mark-dialog button.active label
           {{background: {p["primary"]}; color: {p["on_accent"]};}}
         .mark-panel button:disabled label {{color: {p["disabled"]};}}
         .mark-panel entry {{ background: {p["elevated"]}; color: {p["text"]}; border-color: {p["focus"]}; }}
@@ -239,9 +225,17 @@ class Session:
                 if choice == "Restore":
                     restore(self.doc, data)
                     options = data["options"]
-                    self.tool, self.width = options["tool"], options["width"]
-                    self.colors.update(options["colors"])
-                    self.opacity.update(options["opacity"])
+                    if options.get("tool") in self.buttons:
+                        self.tool = options["tool"]
+                    # Accept journals created by the previous reader too.
+                    for kind, color in options.get("colors", {}).items():
+                        if kind in self.prefs.values and "color" in self.prefs.values[kind]:
+                            style = self.prefs.values[kind]
+                            style["color"] = color
+                            style["opacity"] = options["opacity"][kind]
+                            style["width"] = options.get("widths", {}).get(
+                                kind, options.get("width", style["width"])
+                            )
                     for n in data["pages"]:
                         self.refresh(int(n))
                     self.update()
@@ -263,7 +257,12 @@ class Session:
         try:
             self.journal.write(
                 self.doc,
-                dict(tool=self.tool, width=self.width, colors=self.colors, opacity=self.opacity),
+                dict(
+                    tool=self.tool,
+                    colors={k: v["color"] for k, v in self.prefs.values.items() if "color" in v},
+                    widths={k: v["width"] for k, v in self.prefs.values.items() if "color" in v},
+                    opacity={k: v["opacity"] for k, v in self.prefs.values.items() if "color" in v},
+                ),
             )
         except Exception as e:
             self.notify(f"Recovery write failed. Save manually. {e}")
@@ -272,9 +271,7 @@ class Session:
     def update(self, path=None):
         for kind, b in self.buttons.items():
             (b.add_css_class if kind == self.tool else b.remove_css_class)("active")
-        color = self.selected[2].color if self.selected else self.colors[self.tool]
-        self.swatch.get_child().set_markup(f'<span foreground="{color}" size="large">●</span>')
-        self.size.set_label(str(round(self.selected[2].width, 1) if self.selected else self.width))
+        self.brush_controls()
         self.back.set_sensitive(bool(self.doc.undo))
         self.forward.set_sensitive(bool(self.doc.redo))
         self.strip.set_visible(self.active and self.visible)
@@ -282,19 +279,24 @@ class Session:
 
     def refresh(self, n):
         removed = {i for page, i in self.doc.removed if page == n}
+        # On the first hit to embedded ink, lift the page's editable
+        # vectors into the preview together. This keeps the backend out
+        # of the motion loop. Return untouched appearances on release.
+        if self.eraser and self.eraser.hidden.get(n):
+            removed.update(self.eraser.imported[n])
         if removed == self.filtered.get(n, set()):
             native.redraw(n)
         elif removed:
             with tempfile.TemporaryDirectory() as tmp:
                 path = os.path.join(tmp, "page.pdf")
                 with open(path, "wb") as stream:
-                    self.doc.filtered(n, stream)
+                    self.doc.filtered(n, stream, removed)
                 native.redraw(n, path)
         else:
             native.redraw(n, "")
         self.filtered[n] = removed
 
-    def changed(self, n):
+    def changed(self, *pages):
         if self.delayed:
             GLib.source_remove(self.delayed)
             self.delayed = 0
@@ -306,7 +308,8 @@ class Session:
             self.stop_writes()
             self.journal.clear()
         self.update()
-        self.refresh(n)
+        for n in pages:
+            self.refresh(n)
 
     def select(self, item=None):
         old, self.selected = self.selected, item
@@ -315,6 +318,7 @@ class Session:
                 native.redraw(current[0])
 
     def cancel(self):
+        self.end_erase()
         if self.inline:
             self.overlay.remove_overlay(self.inline)
             self.inline = None
@@ -340,19 +344,20 @@ class Session:
             self.commit_note()
         self.cancel()
         self.tool = kind
+        self.configure("session", tool=kind)
         self.update()
 
     def history(self, redo):
         self.cancel()
-        n = self.doc.history(redo)
-        if n is not None:
-            self.changed(n)
+        pages = self.doc.history(redo)
+        if pages:
+            self.changed(*pages)
 
     def edit(self, **properties):
         if self.selected:
             n, ref, mark = self.selected
             if isinstance(ref, int) and len(self.doc.embedded(n, ref)) > 1:
-                self.notify("Multi-stroke groups can only be erased as a whole.")
+                self.notify("Use the eraser to edit grouped strokes.")
                 return
             if mark.kind == "Ink" and "width" in properties:
                 new = Mark.ink(
@@ -366,10 +371,16 @@ class Session:
                 self.changed(n)
 
     def thickness(self, delta):
-        self.width = max(
-            1, min(32, round(self.selected[2].width if self.selected else self.width) + delta)
-        )
-        self.edit(width=self.width)
+        if not self.style:
+            return
+        if self.tool == "Erase":
+            value = max(2, min(120, self.width + 2 * delta))
+        else:
+            value = max(1, min(64, round(self.width) + delta))
+        if self.selected:
+            self.edit(width=value)
+        else:
+            self.configure(self.kind, width=value)
         self.update()
 
     def input(self, box, entry, apply, *, note=False):
@@ -404,39 +415,6 @@ class Session:
         self.commit_note = (lambda: close(bool(entry.get_text().strip()))) if note else None
         entry.grab_focus()
 
-    def palette(self):
-        if self.commit_note:
-            self.commit_note()
-        box = Gtk.Box(spacing=2)
-        color = self.selected[2].color if self.selected else self.colors[self.tool]
-        entry = Gtk.Entry(text=color, max_length=7, width_chars=8)
-        for value in COLORS:
-            b = button("●", value, lambda v=value: entry.set_text(v))
-            b.get_child().set_markup(f'<span foreground="{value}" size="large">●</span>')
-            box.append(b)
-        box.append(entry)
-        alpha = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 5, 100, 1)
-        alpha.set_size_request(116, -1)
-        alpha.set_draw_value(True)
-        alpha.set_value_pos(Gtk.PositionType.RIGHT)
-        alpha.set_value(
-            100 * (self.selected[2].opacity if self.selected else self.opacity[self.tool])
-        )
-        alpha.set_tooltip_text("Opacity (%)")
-        box.append(alpha)
-
-        def apply():
-            color = entry.get_text()
-            if not re.fullmatch("#[0-9A-Fa-f]{6}", color):
-                self.notify("Enter a color such as #FFCC00.")
-                return False
-            self.colors[self.tool] = color
-            self.opacity[self.tool] = alpha.get_value() / 100
-            self.edit(color=color, opacity=self.opacity[self.tool])
-            self.update()
-
-        self.input(box, entry, apply)
-
     def note(self, n, x, y, existing=False):
         box = Gtk.Box(spacing=5)
         entry = Gtk.Entry(placeholder_text="Write a note", width_chars=35, max_length=160)
@@ -459,11 +437,11 @@ class Session:
                     n,
                     Mark(
                         "FreeText",
-                        self.colors["FreeText"],
-                        1,
+                        self.style["color"],
+                        self.width,
                         (rect,),
                         text=text,
-                        opacity=self.opacity["FreeText"],
+                        opacity=self.style["opacity"],
                     ),
                 )
                 self.changed(n)
@@ -478,21 +456,29 @@ class Session:
     def preview(self):
         n, points, pressures = self.drag
         kind = self.tool
-        color = self.colors[kind]
-        opacity = self.opacity[kind]
-        if kind == "Ink":
+        color = self.style["color"]
+        opacity = self.style["opacity"]
+        if self.freehand:
             return Mark.ink(color, self.width, points, opacity, pressures)
         areas = selection(self.doc.view.get_page(n), points[0], points[-1], kind)
         if areas:
-            return Mark(kind, color, min(self.width, 3), tuple(areas), opacity=opacity)
+            return Mark(kind, color, self.width, tuple(areas), opacity=opacity)
 
     def draw(self, n, ctx, w, h):
-        if not self.doc.marks.get(n) and not (
-            self.drag and self.drag[0] == n or self.selected and self.selected[0] == n
+        preview = self.eraser and self.eraser.hidden.get(n)
+        if (
+            not preview
+            and not self.doc.marks.get(n)
+            and not (self.drag and self.drag[0] == n or self.selected and self.selected[0] == n)
         ):
             return
         width, height = self.size_of(n)
         ctx.scale(w / width, h / height)
+        if preview:
+            for i, group in self.eraser.imported[n].items():
+                if (n, i) not in self.doc.removed:
+                    for mark in group:
+                        mark.draw(ctx)
         for mark in self.doc.marks.get(n, ()):
             mark.draw(ctx)
         if self.drag and self.drag[0] == n and len(self.drag[1]) > 1:
@@ -517,10 +503,41 @@ class Session:
         else:
             native.redraw(n)
 
-    def pointer(self, action, button, n, x, y, u, v, w, h, pressure):
+    def end_erase(self, cancel=False):
+        if self.eraser:
+            gesture, self.eraser = self.eraser, None
+            pages = gesture.finish(cancel)
+            if pages:
+                self.changed(*pages)
+
+    def erase_pointer(self, action, n, x, y, u, v, w, h, scale):
+        self.move_cursor(x, y)
+        if action == "press":
+            self.cancel()
+            self.eraser = Eraser(self.doc, self.style["mode"] == "Object")
+        if self.eraser:
+            if n < 0 or min(w, h, scale) <= 0:
+                self.eraser.previous = None
+            else:
+                width, height = self.size_of(n)
+                point = (u * width / w, v * height / h)
+                radius = self.width * width / (2 * scale * w)
+                filtered = bool(self.eraser.hidden.get(n))
+                if self.eraser.sweep(n, point, radius):
+                    if not filtered and self.eraser.hidden[n]:
+                        self.refresh(n)
+                    else:
+                        native.redraw(n)
+            if action == "release":
+                self.end_erase()
+        return True
+
+    def pointer(self, action, button, n, x, y, u, v, w, h, pressure, scale, shift):
         if self.modal or self.inline:
             return True
         if action == "press" and (button == 2 or self.space):
+            self.end_erase()
+            self.cursor_layer.hide()
             self.pan = (x, y)
             return True
         if self.pan:
@@ -530,6 +547,8 @@ class Session:
                 adj.set_value(adj.get_value() + prev - coord)
             self.pan = None if action == "release" else (x, y)
             return True
+        if self.tool == "Erase" and not self.space:
+            return self.erase_pointer(action, n, x, y, u, v, w, h, scale)
         if self.drag and n != self.drag[0]:
             self.finish()
         if n < 0 or w <= 0 or h <= 0 or action != "press" and not self.drag:
@@ -539,12 +558,9 @@ class Session:
         force = 0.25 + 0.75 * min(1, pressure) if pressure >= 0 else 1
         if action == "press":
             self.cancel()
-            if self.tool in ("Erase", "Select", "FreeText"):
+            if self.tool in ("Select", "FreeText"):
                 found = self.doc.find(n, *point)
-                if found and self.tool == "Erase":
-                    self.doc.replace(n, found[0], None)
-                    self.changed(n)
-                elif self.tool == "Select":
+                if self.tool == "Select":
                     self.select((n, *found) if found else None)
                     self.update()
                 elif self.tool == "FreeText":
@@ -553,11 +569,12 @@ class Session:
                         self.select((n, *found))
                     self.note(n, *point, existing)
             else:
+                self.freehand = self.tool == "Ink" or (self.tool == "Highlight" and shift)
                 self.drag = (n, [point], [force] if pressure >= 0 else [])
         elif self.drag:
             _, points, pressures = self.drag
             if math.dist(points[-1], point) > 0.35:
-                if self.tool == "Ink" and len(points) > 1 and action != "release":
+                if self.freehand and len(points) > 1 and action != "release":
                     # A short three-sample filter reduces jitter without moving endpoints.
                     points[-1] = tuple(
                         (a + 6 * b + c) / 8 for a, b, c in zip(points[-2], points[-1], point)
@@ -572,6 +589,8 @@ class Session:
 
     def release_space(self):
         self.space = False
+        if self.active:
+            self.refresh_cursor()
 
     def key(self, code, state):
         if self.modal or self.inline:
@@ -594,17 +613,23 @@ class Session:
         elif not self.active:
             return False
         elif key == "escape":
-            if self.drag or self.selected or self.pan:
+            if self.eraser:
+                self.end_erase(cancel=True)
+            elif self.drag or self.selected or self.pan:
                 self.cancel()
                 self.update()
             else:
                 self.toggle()
         elif key in TOOLS:
             self.choose(TOOLS[key][0])
+        elif len(key) == 1 and key in "123456789" and "pins" in self.style:
+            self.select_pin(int(key) - 1)
         elif key == "c":
             self.palette()
         elif key == "space":
+            self.end_erase()
             self.space = True
+            self.refresh_cursor()
         elif key in ("bracketleft", "bracketright"):
             self.thickness(1 if key == "bracketright" else -1)
         elif key == "tab":
@@ -653,6 +678,7 @@ class Session:
                 self.commit_note()
             if self.drag:
                 self.finish()
+            self.end_erase()
             path = self.doc.path
             if not copy and not self.doc.dirty:
                 self.notify("No pending annotations")
@@ -692,17 +718,25 @@ class Session:
             changed = identity(self.doc.path) != self.doc.version
         except OSError:
             changed = True
-        if changed and (self.doc.dirty or self.drag or self.commit_note):
+        if changed and (self.doc.dirty or self.drag or self.eraser or self.commit_note):
             self.notify("PDF changed externally. Pending annotations kept. Use Save As.")
-        return changed and not self.doc.dirty and not self.drag and not self.commit_note
+        return (
+            changed
+            and not self.doc.dirty
+            and not self.drag
+            and not self.eraser
+            and not self.commit_note
+        )
 
     def confirm(self):
+        self.flush_preferences()
         if self.modal:
             return False
         if self.commit_note:
             self.commit_note()
         if self.drag:
             self.finish()
+        self.end_erase()
         if not self.doc.dirty:
             return True
         answer = self.ask(
@@ -718,6 +752,11 @@ class Session:
         return answer == "Save" and self.save()
 
     def dispose(self):
+        self.flush_preferences()
+        self.active = False
+        self.refresh_cursor()
+        self.view.remove_controller(self.motion)
+        self.overlay.remove_overlay(self.cursor_layer)
         self.stop_writes()
         if self.timeout:
             GLib.source_remove(self.timeout)
@@ -728,6 +767,9 @@ class Session:
             self.persist()
         self.journal.unlock()
         self.doc.close()
+        self.port.get_hadjustment().disconnect_by_func(self.reveal_color)
+        if self.reveal_timer:
+            GLib.source_remove(self.reveal_timer)
         for widget in (self.strip, self.toast, self.inline):
             if widget:
                 self.overlay.remove_overlay(widget)

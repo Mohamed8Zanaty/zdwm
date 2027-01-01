@@ -13,6 +13,8 @@ import pikepdf
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from test_pdf import fixture  # noqa: E402
 
+from zdwm.render import PALETTES  # noqa: E402
+
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gio  # noqa: E402
 
@@ -246,7 +248,8 @@ def exercise():
         sp.run(["zdwm", "theme", "apply", theme], check=True, stdout=sp.DEVNULL)
         pix = frame(win, theme)
         assert page() == 1 and windows() == ids and view(pix) == view(marked)
-        print("Palette", theme, color(pix, 22, 16), flush=True)
+        assert color(pix, 400, 15) == PALETTES[theme]["surface"][1:].lower()
+        print("Palette", theme, color(pix, 400, 15), flush=True)
 
     def rss():
         return int(

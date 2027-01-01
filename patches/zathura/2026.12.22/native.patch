@@ -114,7 +114,20 @@
 
  #include "page-widget.h"
 
-@@ -647,6 +648,7 @@
+@@ -598,6 +599,12 @@
+
+   bool surface_exists = priv->surface != NULL || priv->thumbnail != NULL;
+
++  /* Filtering a saved mark invalidates the surface. A synchronous render
++   * must pass through the same rotation and overlay code as cached pages. */
++  if (!surface_exists && page_widget_can_render(page)) {
++    surface_exists = zathura_page_widget_render(page);
++  }
++
+   if (surface_exists) {
+     cairo_save(cairo);
+
+@@ -647,6 +654,7 @@
        cairo_set_operator(cairo, CAIRO_OPERATOR_SOURCE);
        cairo_paint(cairo);
        cairo_restore(cairo);
@@ -122,7 +135,7 @@
        /* All but the last jobs requested here are aborted during zooming.
         * Processing and aborting smaller jobs first improves responsiveness. */
        const gint64 penalty = (gint64)pwidth * (gint64)pheight;
-@@ -656,6 +658,7 @@
+@@ -656,6 +664,7 @@
        return;
      }
 
@@ -130,6 +143,23 @@
      /* draw links */
      set_font_from_property(cairo, zathura, CAIRO_FONT_WEIGHT_BOLD);
 
+@@ -844,16 +853,6 @@
+       cairo_fill(cairo);
+     }
+   } else {
+-    /* No cached surface yet, render the on-screen page synchronously. All other rendering is asynchronous
+-     * This makes the rendering of the first page much faster and avoids the "Loading..." message as well */
+-    if (page_widget_can_render(page)) {
+-      if (zathura_page_widget_render(page)) {
+-        cairo_set_source_surface(cairo, priv->surface, 0, 0);
+-        cairo_paint(cairo);
+-        return;
+-      }
+-    }
+-
+     girara_debug("rendering loading screen, flicker might be happening");
+
+     GdkRGBA color_fg = priv->zathura->ui.colors.render_loading_fg;
 --- vanilla/zathura/page.c
 +++ zathura-2026.12.22/zathura/page.c
 @@ -1,4 +1,5 @@

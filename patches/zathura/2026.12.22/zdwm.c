@@ -260,7 +260,7 @@ static gboolean pointer(GtkEventController* ctrl G_GNUC_UNUSED, GdkEvent* event,
   guint button = type == GDK_MOTION_NOTIFY ? 0 : gdk_button_event_get_button(event);
   if (button > 2)
     return FALSE;
-  double x, y, u = 0, v = 0, w = 1, h = 1, pressure = -1;
+  double x, y, u = 0, v = 0, w = 1, h = 1, pressure = -1, scale = 1;
   if (!gdk_event_get_position(event, &x, &y))
     return FALSE;
   GtkWidget* window = reader->ui.session->gtk.window;
@@ -275,6 +275,7 @@ static gboolean pointer(GtkEventController* ctrl G_GNUC_UNUSED, GdkEvent* event,
     index                     = zathura_page_get_index(page);
     w                         = zathura_page_get_width(page);
     h                         = zathura_page_get_height(page);
+    scale                     = zathura_page_widget_get_scale(widget);
     zathura_page_widget_point_to_page(widget, local.x, local.y, &u, &v);
   }
   if (gdk_event_get_device_tool(event) && !gdk_event_get_axis(event, GDK_AXIS_PRESSURE, &pressure))
@@ -282,7 +283,8 @@ static gboolean pointer(GtkEventController* ctrl G_GNUC_UNUSED, GdkEvent* event,
   const char* action   = type == GDK_BUTTON_PRESS ? "press" : type == GDK_BUTTON_RELEASE ? "release" : "move";
   PyGILState_STATE gil = PyGILState_Ensure();
   return finish(
-      PyObject_CallMethod(session, "pointer", "siiddddddd", action, button, index, x, y, u, v, w, h, pressure), gil);
+      PyObject_CallMethod(session, "pointer", "siiddddddddi", action, button, index, x, y, u, v, w, h, pressure,
+                          scale, (int)(gdk_event_get_modifier_state(event) & GDK_SHIFT_MASK)), gil);
 }
 
 void zdwm_init(zathura_t* z) {

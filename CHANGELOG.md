@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.0] - 2027-01-01
+
+- Drag to erase parts of handwriting or complete objects in the original Zathura view. Each gesture has one undo step.
+- Pin, reorder and select colors per tool. Save brush preferences across documents and sessions.
+- Add freehand highlighting with Shift+drag and keep surviving vectors editable after saving.
+- Draw pending annotations on synchronous page refreshes as well as cached renders.
+
 ## [2.3.0] - 2027-01-01
 
 - Embed annotation controls and page drawing in the original Zathura window.

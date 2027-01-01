@@ -8,9 +8,11 @@
 
 A keyboard-driven X11 desktop for Void Linux. Keep dwm's tiling workflow and adjust the bar, gaps, shortcuts and colors in **zdwm Control Center**. The desktop keeps running when you close the editor.
 
-## Release v2.3.0
+## Release v2.4.0
 
-Open a PDF in **Zathura (zdwm)**. Press **F8** to draw, highlight or add notes directly on the page. Press it again to read with the marks still visible. **Ctrl+S** embeds them in the PDF. Pending edits have private crash recovery and a single save prompt when closing. Choose defaults in **Control Center → PDF Reader**. See [PDF reading and editing](docs/pdf-reader.md), [file picker](docs/picker.md) and [changelog](CHANGELOG.md).
+Press **F8** in **Zathura (zdwm)** to draw on the page. Pick a pinned color with a click or **1–9**. Press **E** and drag to erase part of a handwritten stroke. **Ctrl+Z** restores the entire gesture. Switch back to reading with **F8** and save when ready with **Ctrl+S**. Pending edits have private crash recovery.
+
+See [PDF reading and editing](docs/pdf-reader.md), [file picker](docs/picker.md) and [changelog](CHANGELOG.md).
 
 ![Editing a generated PDF with the Emerald Midnight palette](docs/screenshots/pdf-annotations.png)
 

@@ -1,5 +1,5 @@
 #!/bin/sh
-# zdwm v2.3.0 installer
+# zdwm v2.4.0 installer
 set -eu
 cd -- "$(dirname -- "$0")"
 if ! command -v python3 >/dev/null; then
