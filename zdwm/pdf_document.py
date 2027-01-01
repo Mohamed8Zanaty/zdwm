@@ -1,4 +1,4 @@
-"""One immutable PDF snapshot, reversible annotation edits and validated saves."""
+"""Pinned PDF input, reversible annotation edits and validated saves."""
 
 import fcntl
 import io
@@ -109,12 +109,20 @@ class Mark:
     rects: tuple
     points: tuple = ()
     text: str = ""
+    opacity: float = 1.0
+    pressure: tuple = ()
 
     @classmethod
-    def ink(cls, color, width, points):
+    def ink(cls, color, width, points, opacity=1.0, pressure=()):
         left, t, r, b = bounds(points)
         return cls(
-            "Ink", color, width, ((left - width, t - width, r + width, b + width),), tuple(points)
+            "Ink",
+            color,
+            width,
+            ((left - width, t - width, r + width, b + width),),
+            tuple(points),
+            opacity=opacity,
+            pressure=tuple(pressure),
         )
 
     def hit(self, x, y):
@@ -130,18 +138,24 @@ class Mark:
     def draw(self, ctx):
         ctx.save()
         rgb = [v / 255 for v in bytes.fromhex(self.color[1:])]
+        if self.opacity < 1:
+            ctx.push_group()
         ctx.set_source_rgb(*rgb)
         ctx.set_line_width(self.width)
         if self.kind == "Ink":
             ctx.set_line_cap(cairo.LINE_CAP_ROUND)
             ctx.set_line_join(cairo.LINE_JOIN_ROUND)
             ctx.move_to(*self.points[0])
-            for point in self.points[1:]:
+            for i, point in enumerate(self.points[1:], 1):
                 ctx.line_to(*point)
+                if self.pressure:
+                    ctx.set_line_width(self.width * self.pressure[i])
+                    ctx.stroke()
+                    ctx.move_to(*point)
             ctx.stroke()
         for left, t, r, b in self.rects:
             if self.kind == "Highlight":
-                ctx.set_source_rgba(*rgb, 0.42)
+                ctx.set_source_rgb(*rgb)
                 ctx.rectangle(left, t, r - left, b - t)
                 ctx.fill()
             elif self.kind in ("Underline", "StrikeOut"):
@@ -167,6 +181,9 @@ class Mark:
                 layout.set_width(int((r - left - 10) * Pango.SCALE))
                 layout.set_wrap(Pango.WrapMode.WORD_CHAR)
                 PangoCairo.show_layout(ctx, layout)
+        if self.opacity < 1:
+            ctx.pop_group_to_source()
+            ctx.paint_with_alpha(self.opacity)
         ctx.restore()
 
     def embed(self, doc, matrix):
@@ -186,6 +203,7 @@ class Mark:
             F=4,
             C=rgb,
             NM=str(uuid.uuid4()),
+            CA=self.opacity,
         )
         if self.kind == "Ink":
             obj.InkList = [flat(self.points)]
@@ -195,6 +213,9 @@ class Mark:
             obj.DA = "/Helv 13 Tf 0 g"
         else:
             obj.QuadPoints = flat(quads)
+        # Keep the editable stroke size even for markup with a custom appearance.
+        if self.kind in ("Underline", "StrikeOut"):
+            obj.BS = pdf.Dictionary(W=self.width, S=pdf.Name.S)
         # Embed a small vector appearance stream, including shaped note glyphs.
         data = io.BytesIO()
         surface = cairo.PDFSurface(data, r - left, t - b)
@@ -213,10 +234,12 @@ class Document:
     def __init__(self, path):
         self.path = Path(path).resolve(strict=True)
         self.version = identity(self.path)
-        self.temp = tempfile.TemporaryDirectory(prefix="zdwm-annotation-")
-        self.snapshot = Path(self.temp.name) / "source.pdf"
+        # Pin the original inode, even after our own atomic replacement. No
+        # working copy and no memory map vulnerable to truncation by a writer.
+        self.source = self.path.open("rb")
+        self.snapshot = Path(f"/proc/self/fd/{self.source.fileno()}")
+        self.initial = os.fstat(self.source.fileno())
         try:
-            shutil.copyfile(self.path, self.snapshot)
             require(self.version == identity(self.path), "File changed while opening. Try again.")
             self.pdf = pdf.open(self.snapshot, attempt_recovery=False)
             check_permissions(self.pdf)
@@ -225,42 +248,54 @@ class Document:
         except BaseException:
             if hasattr(self, "pdf"):
                 self.pdf.close()
-            self.temp.cleanup()
+            self.source.close()
             raise
         self.undo = []
         self.redo = []
-        self.saved = ()
+        self.saved = ({}, set())
         self.marks = {}
         self.removed = set()
 
     def close(self):
         self.pdf.close()
-        self.temp.cleanup()
+        self.view = None
+        self.source.close()
 
     @property
     def dirty(self):
-        return tuple(self.undo) != self.saved
+        return (self.current(), self.removed) != self.saved
+
+    def current(self):
+        return {n: tuple(marks) for n, marks in self.marks.items() if marks}
 
     def change(self, index, mark, erase=False):
-        self.redo.clear()
-        marks = self.marks.get(index, [])
-        position = (
-            next(i for i, m in enumerate(marks) if m is mark)
-            if erase and not isinstance(mark, int)
-            else len(marks)
+        self.replace(
+            index,
+            mark if erase or isinstance(mark, int) else None,
+            None if erase or isinstance(mark, int) else mark,
         )
-        self.perform((index, mark, erase, position))
+
+    def replace(self, index, before, after):
+        marks = self.marks.setdefault(index, [])
+        pos = next((i for i, m in enumerate(marks) if m is before), len(marks))
+        if before == after:
+            return
+        self.redo.clear()
+        self.perform((index, pos, before, after))
 
     def perform(self, action, reverse=False):
-        index, mark, erase, position = action
-        if isinstance(mark, int):
-            (self.removed.discard if reverse else self.removed.add)((index, mark))
-        else:
-            marks = self.marks.setdefault(index, [])
-            if erase != reverse:
-                marks.pop(position)
-            else:
-                marks.insert(position, mark)
+        index, pos, before, after = action
+        if reverse:
+            before, after = after, before
+        marks = self.marks.setdefault(index, [])
+        if isinstance(before, int):
+            self.removed.add((index, before))
+        elif before is not None:
+            marks.pop(pos)
+        if isinstance(after, int):
+            self.removed.discard((index, after))
+        elif after is not None:
+            marks.insert(pos, after)
         (self.redo if reverse else self.undo).append(action)
 
     def history(self, redo):
@@ -273,53 +308,76 @@ class Document:
     def matrix(self, index):
         return page_matrix(self.pdf.pages[index], self.view.get_page(index).get_size())
 
-    def erase(self, index, x, y):
+    def embedded(self, index, i):
+        a = self.pdf.pages[index].obj.Annots[i]
+        kind = str(a.Subtype)[1:]
+        matrix = self.matrix(index)
+        matrix.invert()
+
+        def point(x, y):
+            return matrix.transform_point(float(x), float(y))
+
+        def pairs(values):
+            it = iter(values)
+            return tuple(point(x, y) for x, y in zip(it, it))
+
+        left, b, r, t = a.Rect
+        rects = (bounds([point(left, b), point(r, t)]),)
+        rgb = list(a.get("/C", []))
+        if len(rgb) != 3:
+            rgb = [0, 0, 0]
+        color = "#" + bytes(round(255 * min(1, max(0, float(c)))) for c in rgb).hex()
+        width = max(0.1, min(64, float(a.get("/BS", {}).get("/W", 1))))
+        opacity = float(a.get("/CA", 0.42 if kind == "Highlight" else 1))
+        if kind == "Ink":
+            return [
+                Mark.ink(color, width, pairs(line), opacity)
+                for line in a.get("/InkList", [])
+                if len(line) >= 4
+            ]
+        if "/QuadPoints" in a:
+            pts = pairs(a.QuadPoints)
+            if pts and len(pts) % 4 == 0:
+                rects = tuple(bounds(pts[i : i + 4]) for i in range(0, len(pts), 4))
+        return [Mark(kind, color, width, rects, text=str(a.get("/Contents", "")), opacity=opacity)]
+
+    def editable(self, index, i):
+        annots = self.pdf.pages[index].obj.get("/Annots", [])
+        a = annots[i]
+        return (
+            str(a.get("/Subtype"))[1:] in TYPES
+            and not int(a.get("/F", 0)) & (1 | 2 | 32 | 64 | 128 | 512)
+            and "/Popup" not in a
+            and "/IRT" not in a
+            and not any(other.get("/IRT") == a for other in annots)
+        )
+
+    def find(self, index, x, y):
         for mark in reversed(self.marks.get(index, ())):
             if mark.hit(x, y):
-                self.change(index, mark, True)
-                return True
-        matrix = self.matrix(index)
-        u, v = matrix.transform_point(x, y)
+                return mark, mark
         annots = self.pdf.pages[index].obj.get("/Annots", [])
         for i in reversed(range(len(annots))):
-            a = annots[i]
-            if (index, i) in self.removed or str(a.get("/Subtype"))[1:] not in TYPES:
+            if (index, i) in self.removed or not self.editable(index, i):
                 continue
-            if int(a.get("/F", 0)) & (1 | 2 | 32 | 64 | 128 | 512) or "/Popup" in a or "/IRT" in a:
-                continue
-            if any(other.get("/IRT") == a for other in annots):
-                continue
-            left, b, r, t = map(float, a.Rect)
-            if not (left <= u <= r and b <= v <= t):
-                continue
-            # The outer rectangle of an ink annotation can span the whole page.
-            if a.Subtype == pdf.Name.Ink:
-                width = float(a.get("/BS", {}).get("/W", 1))
-                strokes = (
-                    list(zip(map(float, line[::2]), map(float, line[1::2])))
-                    for line in map(list, a.get("/InkList", []))
-                )
-                if not any(points and Mark.ink("", width, points).hit(u, v) for points in strokes):
-                    continue
-            self.change(index, i, True)
-            return True
-        return False
+            for mark in self.embedded(index, i):
+                if mark.hit(x, y):
+                    return i, mark
+        return None
 
-    def base_page(self, index):
-        if not any(n == index for n, _ in self.removed):
-            return self.view.get_page(index)
-        # Render only this page with deleted annotations omitted, even on undo.
+    def erase(self, index, x, y):
+        found = self.find(index, x, y)
+        if found:
+            self.replace(index, found[0], None)
+        return bool(found)
+
+    def filtered(self, index, stream):
+        # Only needed to hide a mark already present in the plugin surface.
         with pdf.new() as tmp:
             tmp.pages.append(self.pdf.pages[index])
             page = tmp.pages[0]
             page.Annots = [a for i, a in enumerate(page.Annots) if (index, i) not in self.removed]
-            data = io.BytesIO()
-            tmp.save(data)
-            from gi.repository import GLib
-
-            return Poppler.Document.new_from_bytes(GLib.Bytes.new(data.getvalue()), None).get_page(
-                0
-            )
+            tmp.save(stream)
 
     def serialize(self, path):
         expected = {}
@@ -371,7 +429,18 @@ class Document:
                         check_permissions(other)
             with tempfile.TemporaryDirectory(dir=path.parent) as folder:
                 stage = Path(folder) / "verified.pdf"
+
+                def check_source():
+                    info = os.fstat(self.source.fileno())
+                    require(
+                        (info.st_size, info.st_mtime_ns)
+                        == (self.initial.st_size, self.initial.st_mtime_ns),
+                        "Source bytes changed in place. Recovery retained.",
+                    )
+
+                check_source()
                 self.serialize(stage)
+                check_source()
                 if old:
                     stamp = time.strftime("%Y%m%d-%H%M%S") + "-" + str(time.time_ns())
                     backup = STATE / "pdf-backups" / stamp
@@ -399,6 +468,6 @@ class Document:
                 os.fsync(fd)
             self.path = path
             self.version = identity(path)
-            self.saved = tuple(self.undo)
+            self.saved = (self.current(), self.removed.copy())
         finally:
             os.close(fd)

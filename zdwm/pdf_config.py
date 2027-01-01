@@ -1,4 +1,4 @@
-"""Zathura uses its own UI and file monitor. Only F8 starts the editor."""
+"""Zathura desktop integration and live palette changes."""
 
 import os
 import re
@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .model import require
 
-ENTRY = "org.pwmt.zathura.desktop"
+ENTRY = "zdwm-zathura.desktop"
 INCLUDE = "include ../zdwm/generated/zathurarc"
 MIMES = (
     "application/pdf",
@@ -132,7 +132,6 @@ def render(c, p, dark):
         return f'"{v}"' if str(v).startswith("#") else v
 
     lines = [f"set {k} {value(v)}" for k, v in settings.items()]
-    lines += [f'map {mode}<F8> exec "zdwm-pdf-annotate $DBUS"' for mode in ("", "[fullscreen] ")]
     return "\n".join(lines) + "\n"
 
 

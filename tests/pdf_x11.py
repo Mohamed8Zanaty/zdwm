@@ -13,8 +13,6 @@ import pikepdf
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from test_pdf import fixture  # noqa: E402
 
-from zdwm.pdf_editor import current, reader  # noqa: E402
-
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gio  # noqa: E402
 
@@ -87,6 +85,25 @@ def color(pix, xpos, ypos):
     return pix.get_pixels()[i : i + 3].hex()
 
 
+def reader(name):
+    return Gio.DBusProxy.new_for_bus_sync(
+        Gio.BusType.SESSION,
+        Gio.DBusProxyFlags.DO_NOT_AUTO_START,
+        None,
+        name,
+        "/org/pwmt/zathura",
+        "org.pwmt.zathura",
+        None,
+    )
+
+
+def current(proxy):
+    item = proxy.get_cached_property("filename")
+    if not item:
+        raise ValueError("Window has no PDF")
+    return Path(item.unpack()), proxy.get_cached_property("pagenumber").unpack()
+
+
 def find(path):
     bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
     names = bus.call_sync(
@@ -119,6 +136,10 @@ def launch(path, *cmd):
 
 def exercise():
     path = home / "Field notebook.pdf"
+    assert (
+        sp.check_output(["xdg-mime", "query", "default", "application/pdf"], text=True).strip()
+        == "zdwm-zathura.desktop"
+    )
     fixture(path)
     special = home / "- sample (Δ) 'copy' \" ملف.pdf"
     shutil.copyfile(path, special)
@@ -153,49 +174,100 @@ def exercise():
     assert color(before, 670, 255) == color(dark, 670, 255)
     key("ctrl+r", "Tab")
     frame(win, "contents")
-    key("Tab", "F8")
-    editor = wait(lambda: window("— Annotate$"))[-1]
-    focus(editor)
-    frame(editor, "ready")
-    xy = dict(line.split("=") for line in x("getwindowgeometry", "--shell", editor).splitlines())
-    offx, offy = int(xy["X"]) + 11, int(xy["Y"]) + 40
-    scale = (int(xy["WIDTH"]) - 22) / 600
 
-    def point(a, b):
-        return (int(offx + scale * a), int(offy + scale * b))
+    key("Tab", "g", "g")
+    original = path.read_bytes()
 
+    def view(pix):
+        return pix.new_subpixbuf(0, 75, 800, 445).copy().get_pixels()
+
+    def geometry():
+        return x("getwindowgeometry", "--shell", win)
+
+    def windows():
+        return sorted(x("search", "--onlyvisible", "--pid", name.split("-")[-1]).splitlines())
+
+    key("1", "5", "0", "equal", "3", "shift+g", *(["j"] * 9))
+    assert page() == 2
+    zoomed = frame(win, "zoom")
+    ids, location = windows(), geometry()
+    assert ids == [win]
+    key("F8")
+    time.sleep(0.3)
+    ready = frame(win, "ready")
+    assert windows() == ids and location == geometry() and page() == 2
+    assert view(zoomed) == view(ready)
+    print("Same page 3 viewport at 150%, XID", win, location, flush=True)
+    key("p")
+    drag(205, 265, 320, 208)
+    key("h")
+    drag(126, 171, 382, 195)
+    marked = frame(win, "scan")
+    assert view(marked) != view(zoomed)
+    key("F8")
+    assert view(frame(win)) == view(marked) and path.read_bytes() == original and windows() == ids
+    key("F8", "ctrl+z", "ctrl+z")
+    assert view(frame(win)) == view(zoomed)
+    key("ctrl+shift+z", "ctrl+shift+z")
+    assert view(frame(win)) == view(marked)
+    key("s")
+    x("keydown", "ctrl", "click", 4, "keyup", "ctrl")
+    key("minus", "F8", "s", "2", "shift+g", "F8")
+    assert page() == 1
     for tool, y in (("h", 111), ("u", 138), ("s", 165)):
         key(tool)
-        drag(*point(49, y), *point(233, y + 3))
+        drag(66, int(y * 4 / 3), 310, int(y * 4 / 3) + 4)
     key("p", "bracketright")
-    for a, b, c, d in [(325, 153, 351, 176), (351, 176, 410, 109), (319, 187, 416, 187)]:
-        drag(*point(a, b), *point(c, d))
+    for a, b, c, d in [(435, 203, 468, 235), (468, 235, 547, 145), (425, 249, 555, 249)]:
+        drag(a, b, c, d)
     key("e")
-    x("mousemove", *point(370, 187), "click", 1)
+    x("mousemove", 495, 249, "click", 1)
     key("ctrl+z", "t")
-    x("mousemove", *point(255, 249), "click", 1)
-    dialog = wait(lambda: window("^Text note$"))[-1]
-    focus(dialog)
-    x("type", "--delay", 20, "Meet here at sunrise")
-    key("Return")
-    focus(editor)
-    key("ctrl+z", "ctrl+shift+z", "Tab", "Tab")
-    assert "•" in x("getwindowname", editor)
-    frame(editor, "annotations")
+    x("mousemove", 340, 332, "click", 1)
+    time.sleep(0.18)
+    x("type", "--delay", 16, "Meet here at sunrise")
+    key("Return", "ctrl+z", "ctrl+shift+z", "Tab", "Tab")
+    marked = frame(win, "annotations")
+    key("v")
+    x("mousemove", 480, 249, "click", 1)
+    key("c")
+    key("ctrl+a")
+    x("type", "--delay", 15, "#DD4433")
+    key("Return", "Escape")
+    assert color(frame(win), 480, 249) == "dd4433"
+    key("v")
+    x("mousemove", 480, 249, "click", 1)
+    key("Delete")
+    assert color(frame(win), 480, 249) == "ffffff"
+    key("ctrl+z", "ctrl+z", "t")
+    assert view(frame(win)) == view(marked)
+    assert page() == 1 and windows() == ids
     for theme in ("arctic-frost", "amethyst-dream", "desert-bloom", "emerald-midnight"):
         sp.run(["zdwm", "theme", "apply", theme], check=True, stdout=sp.DEVNULL)
-        time.sleep(0.19)
-        assert page() == 1 and "•" in x("getwindowname", editor)
-        pix = frame(editor, theme)
-        print("Palette", theme, color(pix, 2, 2), flush=True)
-    focus(editor)
-    key("F8")
-    focus(wait(lambda: window("^Unsaved annotations$"))[-1])
-    key("Escape")
-    focus(editor)
-    assert "•" in x("getwindowname", editor)
+        pix = frame(win, theme)
+        assert page() == 1 and windows() == ids and view(pix) == view(marked)
+        print("Palette", theme, color(pix, 22, 16), flush=True)
+
+    def rss():
+        return int(
+            (Path("/proc") / name.split("-")[-1] / "status")
+            .read_text()
+            .split("VmRSS:")[1]
+            .split()[0]
+        )
+
+    start = rss()
+    key(*(["F8"] * 20))
+    print("RSS KiB before and after 20 toggles", start, rss(), flush=True)
+    assert windows() == ids and geometry() == location and view(frame(win)) == view(marked)
+    assert path.read_bytes() == original
+    key("F8", "q")
+    confirm("Escape")
+    focus(win)
+    assert path.read_bytes() == original and view(frame(win)) == view(marked)
     key("ctrl+s")
-    wait(lambda: "•" not in x("getwindowname", editor))
+    wait(lambda: path.read_bytes() != original)
+    assert windows() == ids and page() == 1
     with pikepdf.open(path) as pdf:
         types = [str(a.Subtype) for a in pdf.pages[1].Annots]
         print("Saved", types, flush=True)
@@ -211,24 +283,219 @@ def exercise():
         ]
         assert pdf.pages[1].Annots[-1].Contents == "Meet here at sunrise"
         assert pdf.pages[1].get_images() and len(pdf.pages) == 6
-    key("F8")
-    wait(lambda: not window("— Annotate$"))
-    focus(win)
-    assert current(reader(other)) == (special, 0) and page() == 1
-    after = frame(win, "after")
-    assert before.get_pixels() != after.get_pixels()
+        assert [str(a.Subtype) for a in pdf.pages[2].Annots] == ["/Ink", "/Highlight"]
+    sp.run(
+        [
+            "pdftoppm",
+            "-f",
+            "2",
+            "-l",
+            "2",
+            "-singlefile",
+            "-scale-to-x",
+            "800",
+            "-scale-to-y",
+            "987",
+            "-png",
+            path,
+            home / "cross",
+        ],
+        check=True,
+    )
+    from gi.repository import GdkPixbuf
+
+    cross = GdkPixbuf.Pixbuf.new_from_file(str(home / "cross.png"))
+    assert color(cross, 480, 249) != "ffffff"
+    assert current(reader(other)) == (special, 0)
     key("q")
     wait(lambda: not find(path))
     name, win = launch(path, "gio", "open", "--")
     assert page() == 1
     reopened = frame(win, "reopened")
     assert color(reopened, 80, 141) != color(before, 80, 141)
-    assert color(reopened, 480, 248) == color(after, 480, 248) != "ffffff"
+    assert color(reopened, 480, 249) != "ffffff"
+    key("F8", "e")
+    x("mousemove", 480, 249, "click", 1)
+    erased = frame(win, "erased")
+    assert color(erased, 480, 249) == "ffffff"
+    key("ctrl+z")
+    assert color(frame(win), 480, 249) != "ffffff"
     key("q")
+    wait(lambda: not find(path))
     focus(second)
     key("q")
     print("PDF X11 round trip passed", flush=True)
 
 
+def confirm(action, recovery=False):
+    title = "^Restore pending" if recovery else "^Save changes to"
+    dialog = wait(lambda: window(title))[-1]
+    focus(dialog)
+    if action == "Escape":
+        key("Escape")
+    else:
+        count = {"Save": 2, "Restore": 2, "Discard": 1, "Cancel": 0}[action]
+        key(*(["shift+Tab"] * count + ["Return"]))
+    wait(lambda: not window(title))
+
+
+def lifecycle():
+    path = home / "Practice.pdf"
+    fixture(path)
+    original = path.read_bytes()
+    recovery = home / ".local/state/zdwm/pdf/recovery"
+
+    def journals():
+        return list(recovery.glob("*/*.json"))
+
+    wm = sp.Popen(["zdwm", "session", "--preview"])
+    wait(lambda: " = " in sp.check_output(["xprop", "-root", "_ZDWM_REVISION"], text=True))
+    name, win = launch(path, "zdwm-zathura")
+    location = x("getwindowgeometry", "--shell", win)
+    key("g", "g", "F8", "p")
+    assert x("getwindowgeometry", "--shell", win) == location
+    key("F11")
+    assert "_NET_WM_STATE_FULLSCREEN" in sp.check_output(
+        ["xprop", "-id", win, "_NET_WM_STATE"], text=True
+    )
+    key("F8", "F8", "F11")
+    assert x("getwindowgeometry", "--shell", win) == location
+    drag(110, 320, 275, 410)
+    wait(journals)
+    shot = frame(win, "pending")
+    key("ctrl+q")
+    confirm("Cancel")
+    focus(win)
+    assert frame(win).get_pixels() == shot.get_pixels()
+    key("super+q")
+    dialog = wait(lambda: window("^Save changes"))[-1]
+    focus(dialog)
+    key("super+q")
+    wait(lambda: not window("^Save changes"))
+    focus(win)
+    assert frame(win).get_pixels() == shot.get_pixels()
+    key("super+q")
+    confirm("Discard")
+    wait(lambda: not find(path))
+    assert original == path.read_bytes() and not journals()
+    from zdwm.store import contact
+
+    os.environ["ZDWM_SOCKET"] = str(
+        next(Path(os.environ["XDG_RUNTIME_DIR"]).glob("zdwm-*/control"))
+    )
+    contact("logout")
+    wm.wait(timeout=6)
+    del os.environ["ZDWM_SOCKET"]
+    sp.run(
+        ["xprop", "-root", "-remove", "_NET_SUPPORTING_WM_CHECK", "-remove", "_ZDWM_REVISION"],
+        check=True,
+    )
+    print("Tiled, fullscreen, Ctrl+Q, WM_DELETE, cancel and discard passed", flush=True)
+
+    name, win = launch(path, "zdwm-zathura")
+    key("F8", "p")
+    drag(110, 320, 275, 410)
+    wait(journals)
+    key("q")
+    confirm("Save")
+    wait(lambda: not find(path))
+    assert original != path.read_bytes() and not journals()
+    print("Save on close passed", flush=True)
+
+    path = home / "Recovery.pdf"
+    fixture(path)
+    original = path.read_bytes()
+    proc = sp.Popen(["zdwm-zathura", path])
+    name = wait(lambda: find(path))
+    assert name == f"org.pwmt.zathura.PID-{proc.pid}"
+    win = wait(lambda: x("search", "--onlyvisible", "--pid", proc.pid)).splitlines()[-1]
+    focus(win)
+    key("F8", "p", "bracketright")
+    drag(210, 325, 395, 355)
+    key("F8")
+    wait(journals)
+    pending = frame(win, "before-crash")
+    proc.kill()
+    proc.wait(timeout=5)
+    assert original == path.read_bytes()
+    sp.Popen(["zdwm-zathura", path])
+    confirm("Restore", True)
+    name = wait(lambda: find(path))
+    win = wait(lambda: x("search", "--onlyvisible", "--pid", name.split("-")[-1])).splitlines()[-1]
+    focus(win)
+    restored = frame(win, "restored")
+    assert color(restored, 301, 340) == color(pending, 301, 340) != "ffffff"
+    assert original == path.read_bytes()
+    key("ctrl+s")
+    wait(lambda: not journals())
+    with pikepdf.open(path) as pdf:
+        assert str(pdf.pages[0].Annots[-1].Subtype) == "/Ink"
+    key("q")
+    wait(lambda: not find(path))
+    print("Isolated crash, restore, save and cleanup passed", flush=True)
+
+    path = home / "Concurrent.pdf"
+    fixture(path)
+    name, win = launch(path, "zdwm-zathura")
+    key("F8", "p")
+    drag(120, 310, 350, 390)
+    wait(journals)
+    replacement = home / "External.pdf"
+    fixture(replacement)
+    replacement.replace(path)
+    external = path.read_bytes()
+    time.sleep(0.55)
+    key("q")
+    confirm("Save")
+    focus(win)
+    assert path.read_bytes() == external and journals() and find(path)
+    key("q")
+    confirm("Discard")
+    wait(lambda: not find(path))
+    assert not journals()
+    print("External replacement and failed save preserve pending edits", flush=True)
+
+    name, win = launch(path, "zdwm-zathura")
+    target = home / "Next.pdf"
+    fixture(target)
+    key("F8", "t")
+    x("mousemove", 230, 320, "click", 1)
+    time.sleep(0.15)
+    x("type", "--delay", 15, "F8 draft")
+    key("F8")
+    for choice in ("Cancel", "Save"):
+        with sp.Popen(
+            [
+                "gdbus",
+                "call",
+                "--session",
+                "--dest",
+                name,
+                "--object-path",
+                "/org/pwmt/zathura",
+                "--method",
+                "org.pwmt.zathura.OpenDocument",
+                str(target),
+                "",
+                "0",
+            ],
+            stdout=sp.PIPE,
+        ) as client:
+            confirm(choice)
+            result = client.communicate(timeout=5)[0]
+            assert (b"true" in result) == (choice == "Save")
+            wait(lambda choice=choice: find(path if choice == "Cancel" else target) == name)
+    with pikepdf.open(path) as doc:
+        assert str(doc.pages[0].Annots[-1].Contents) == "F8 draft"
+    focus(win)
+    key("F8")
+    x("windowsize", win, 480, 520)
+    frame(win, "compact")
+    key("q")
+    wait(lambda: not find(target))
+    print("Same-window replacement, note handoff and narrow toolbar passed", flush=True)
+
+
 if __name__ == "__main__":
     exercise()
+    lifecycle()

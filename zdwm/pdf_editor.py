@@ -1,505 +1,737 @@
-"""Transient GTK markup window for a single Zathura instance."""
+"""In-process GTK 4 controls and page interaction for the patched reader."""
 
 import math
 import os
 import re
-from pathlib import Path
+import tempfile
+from dataclasses import replace
 
-import cairo
+import _zdwm as native
 import gi
-import pikepdf
 
 from . import model, render
-from .pdf_document import Document, Mark, selection
+from .pdf_document import Document, Mark, identity, selection
+from .pdf_recovery import Journal, restore
 
-gi.require_version("Gtk", "3.0")
-gi.require_version("Gdk", "3.0")
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
 
 TOOLS = {
-    "h": "Highlight",
-    "p": "Ink",
-    "e": "Erase",
-    "t": "FreeText",
-    "u": "Underline",
-    "s": "StrikeOut",
+    "v": ("Select", "Select"),
+    "h": ("Highlight", "Highlight"),
+    "p": ("Ink", "Pen"),
+    "e": ("Erase", "Erase"),
+    "t": ("FreeText", "Note"),
+    "u": ("Underline", "Underline"),
+    "s": ("StrikeOut", "Strike"),
 }
-CONTROL = Gdk.ModifierType.CONTROL_MASK
-ERRORS = (
-    OSError,
-    ValueError,
-    RuntimeError,
-    GLib.Error,
-    pikepdf.PdfError,
-    pikepdf.PasswordError,
-    cairo.Error,
+COLORS = (
+    "#ffdc49",
+    "#48cf81",
+    "#21d4dc",
+    "#4090ff",
+    "#ef4444",
+    "#ff9034",
+    "#a277ff",
+    "#ff80b4",
+    "#000000",
+    "#ffffff",
 )
 
 
-def reader(name):
-    model.require(
-        re.fullmatch(r"org\.pwmt\.zathura\.PID-\d+", name),
-        "Launch annotation mode with F8 in Zathura.",
-    )
-    proxy = Gio.DBusProxy.new_for_bus_sync(
-        Gio.BusType.SESSION,
-        Gio.DBusProxyFlags.DO_NOT_AUTO_START,
-        None,
-        name,
-        "/org/pwmt/zathura",
-        "org.pwmt.zathura",
-        None,
-    )
-    model.require(proxy.get_name_owner(), "Reader unavailable")
-    return proxy
+def button(label, tip, callback):
+    b = Gtk.Button(label=label, tooltip_text=tip, focusable=False)
+    b.connect("clicked", lambda *_: callback())
+    return b
 
 
-def current(proxy):
-    def get(key):
-        value = proxy.get_cached_property(key)
-        model.require(value is not None, "Open a local PDF first.")
-        return value.unpack()
-
-    path = Path(get("filename"))
-    model.require(path.is_absolute() and path.is_file(), "Open a local PDF first.")
-    return path.resolve(), get("pagenumber")
-
-
-def alert(parent, message):
-    dialog = Gtk.MessageDialog(
-        transient_for=parent,
-        modal=True,
-        message_type=Gtk.MessageType.WARNING,
-        buttons=Gtk.ButtonsType.CLOSE,
-        text=str(message),
-    )
-    dialog.run()
-    dialog.destroy()
-
-
-class Editor(Gtk.Window):
-    def __init__(self, doc, index, proxy):
-        super().__init__()
-        self.doc, self.index, self.proxy = doc, index, proxy
-        self.source = doc.path
-        self.owner = proxy.get_name_owner()
-        # A dialog floats over the reader in dwm without retile or zoom changes.
-        self.set_type_hint(Gdk.WindowTypeHint.DIALOG)
-        bounds = self.get_display().get_monitor_at_point(0, 0).get_workarea()
-        self.set_default_size(min(1000, bounds.width - 32), min(760, bounds.height - 48))
-        self.set_position(Gtk.WindowPosition.CENTER)
-        self.set_name("pdf")
-        self.set_icon_name("org.pwmt.zathura")
-        self.connect("delete-event", lambda *_: not self.leave())
-        self.connect("destroy", lambda *_: Gtk.main_quit())
-        self.connect("key-press-event", self.key)
-        self.tool = "Highlight"
-        self.drag = []
-        self.scale = 1
-        self.layer = None
-        c = model.load()
-        self.width = c["pen_width"]
-        self.colors = {"Highlight": c["highlight_color"], "Ink": c["pen_color"]}
+class Session:
+    def __init__(self, window, view, path):
+        self.doc = Document(path)
+        self.journal = Journal(self.doc.path)
+        self.window, self.view = window, view
+        self.overlay = window.get_child()
+        self.active = self.modal = self.space = False
+        self.drag = self.pan = self.selected = self.inline = None
+        self.delayed = self.timeout = self.deadline = 0
+        self.commit_note = None
+        self.filtered = {}
+        self.sizes = {}
         self.css = Gtk.CssProvider()
-        Gtk.StyleContext.add_provider_for_screen(
-            self.get_screen(), self.css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        Gtk.StyleContext.add_provider_for_display(
+            window.get_display(), self.css, Gtk.STYLE_PROVIDER_PRIORITY_USER
         )
+        c = model.load()
+        p = render.palette(c)
+        self.tool = "Ink"
+        self.width = c["pen_width"]
+        self.colors = {kind: c["pen_color"] or p["primary"] for kind, _ in TOOLS.values()}
+        self.colors["Highlight"] = c["highlight_color"] or p["warning"]
+        self.opacity = {kind: 1.0 for kind in self.colors}
+        self.opacity["Highlight"] = 0.42
+        self.visible = c["pdf_toolbar"]
         self.theme()
-        # The settings store replaces the file atomically during Apply.
         self.monitor = Gio.File.new_for_path(str(model.CONFIG)).monitor_directory(
             Gio.FileMonitorFlags.NONE, None
         )
-        self.monitor.connect("changed", self.config_changed)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        self.add(box)
-        self.toolbar = Gtk.Box(spacing=3, border_width=5)
-        self.toolbar.set_name("tools")
-        strip = Gtk.ScrolledWindow()
-        strip.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
-        strip.add(self.toolbar)
-        box.pack_start(strip, False, False, 0)
-        self.strip = strip
-
-        def button(title, tip, callback):
-            b = Gtk.Button.new_with_label(title)
-            b.set_tooltip_text(tip)
-            b.set_can_focus(False)
-            b.connect("clicked", lambda *_: callback())
-            self.toolbar.pack_start(b, False, False, 0)
-            return b
-
+        self.monitor_id = self.monitor.connect("changed", self.config_changed)
+        self.bar = Gtk.Box(spacing=2, name="marks")
+        self.strip = self.panel(self.bar, 12)
         self.buttons = {}
-        for key, title in zip(TOOLS, ("Highlight", "Pen", "Erase", "Note", "Underline", "Strike")):
-            self.buttons[key] = button(
-                title, f"{title} ({key.upper()})", lambda k=key: self.choose(k)
-            )
-        self.swatch = button("●", "Choose color (C)", self.color_dialog)
-        button("−", "Thinner pen ([)", lambda: self.thickness(-1))
+        for k, (kind, label) in TOOLS.items():
+            b = button(label, f"{label} ({k.upper()})", lambda name=kind: self.choose(name))
+            self.buttons[kind] = b
+            self.bar.append(b)
+        self.swatch = button("●", "Color and opacity (C)", self.palette)
+        self.swatch.set_name("swatch")
         self.size = Gtk.Label()
-        self.toolbar.pack_start(self.size, False, False, 3)
-        button("+", "Thicker pen (])", lambda: self.thickness(1))
         self.back = button("↶", "Undo (Ctrl+Z)", lambda: self.history(False))
         self.forward = button("↷", "Redo (Ctrl+Shift+Z)", lambda: self.history(True))
-        self.toolbar.pack_start(Gtk.Box(), True, True, 0)
-        button("Save", "Save (Ctrl+S)", self.save)
-        button("Save as", "Save As (Ctrl+Shift+S)", lambda: self.save(True))
-        button("Done", "Return to reader (F8)", self.close)
-        button("⌃", "Toggle toolbar (Tab)", self.toggle)
-        self.scroll = Gtk.ScrolledWindow()
-        self.scroll.set_kinetic_scrolling(False)
-        box.pack_start(self.scroll, True, True, 0)
-        self.canvas = Gtk.DrawingArea()
-        self.canvas.set_halign(Gtk.Align.CENTER)
-        self.canvas.set_valign(Gtk.Align.START)
-        self.scroll.add(self.canvas)
-        self.canvas.add_events(
-            Gdk.EventMask.BUTTON_PRESS_MASK
-            | Gdk.EventMask.BUTTON_RELEASE_MASK
-            | Gdk.EventMask.POINTER_MOTION_MASK
-            | Gdk.EventMask.SCROLL_MASK
-        )
-        self.canvas.connect("draw", self.draw)
-        self.canvas.connect("notify::scale-factor", lambda *_: self.zoom(self.scale))
-        self.canvas.connect("button-press-event", self.press)
-        self.canvas.connect("motion-notify-event", self.motion)
-        self.canvas.connect("button-release-event", self.release)
-        self.canvas.connect("scroll-event", self.wheel)
-        self.status = Gtk.Label()
-        self.status.set_margin_top(4)
-        self.status.set_margin_bottom(4)
-        box.pack_end(self.status, False, False, 0)
-        self.show_all()
-        strip.set_visible(c["pdf_toolbar"])
-        self.load_page(index)
-        self.choose("h")
-        GLib.idle_add(self.fit, c["pdf_zoom"] == "Fit page")
-
-    def config_changed(self, monitor, file, other, event):
-        if file.get_basename() == model.FILE.name or (
-            other and other.get_basename() == model.FILE.name
+        for widget in (
+            self.swatch,
+            button("−", "Thinner ([)", lambda: self.thickness(-1)),
+            self.size,
+            button("+", "Thicker (])", lambda: self.thickness(1)),
+            self.back,
+            self.forward,
+            button("Save", "Save (Ctrl+S)", self.save),
+            button("Save as", "Save As (Ctrl+Shift+S)", lambda: self.save(True)),
+            button("Done", "Return to reading (F8)", self.toggle),
         ):
+            self.bar.append(widget)
+        self.toast = Gtk.Label(
+            name="mark-toast",
+            visible=False,
+            can_target=False,
+            halign=Gtk.Align.CENTER,
+            valign=Gtk.Align.END,
+            margin_bottom=42,
+            wrap=True,
+            max_width_chars=64,
+        )
+        self.overlay.add_overlay(self.toast)
+        self.resize_id = view.get_hadjustment().connect("changed", self.resize)
+        self.compact = None
+        self.resize(view.get_hadjustment())
+        self.update()
+
+    def resize(self, adjustment):
+        compact = adjustment.get_page_size() < 795
+        if compact != self.compact:
+            self.compact = compact
+            for key, (kind, label) in TOOLS.items():
+                self.buttons[kind].set_label(key.upper() if compact else label)
+            (self.strip.add_css_class if compact else self.strip.remove_css_class)("compact")
+
+    def panel(self, box, margin):
+        strip = Gtk.ScrolledWindow(
+            halign=Gtk.Align.CENTER,
+            valign=Gtk.Align.START,
+            margin_top=margin,
+            propagate_natural_width=True,
+            propagate_natural_height=True,
+        )
+        strip.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+        strip.set_child(box)
+        self.overlay.add_overlay(strip)
+        strip.add_css_class("mark-panel")
+        return strip
+
+    def config_changed(self, _monitor, file, other, _event):
+        if any(f and f.get_basename() == model.FILE.name for f in (file, other)):
             self.theme()
-            self.update()
 
     def theme(self):
         c = model.load()
-        p = self.palette = render.palette(c)
-        self.css.load_from_data(
-            f"""
-        #pdf, #pdf viewport {{ background: {p["background"]}; color: {p["muted"]};
-          font: {c["font_size"]}pt "{c["mono"]}", "{c["arabic_font"]}", monospace; }}
-        #tools {{background: {p["surface"]};}}
-        #tools button {{color: {p["text"]}; background: {p["surface"]}; border: none;
-          box-shadow: none; text-shadow: none; border-radius: 5px; padding: 4px 8px;
-          min-height: 22px; min-width: 14px; }}
-        #tools button:hover {{background: {p["hover"]};}}
-        #tools button.active {{background: {p["primary"]}; color: {p["on_accent"]};}}
-        #tools button:disabled {{color: {p["disabled"]};}}
-        """.encode()
-        )
+        p = render.palette(c)
+        self.css.load_from_string(f"""
+        .mark-panel, #mark-dialog, #mark-toast {{
+          background: {p["surface"]}; color: {p["text"]}; border: 1px solid {p["border"]};
+          border-radius: 9px; padding: 5px; font: {c["font_size"]}pt "{c["mono"]}", "{c["arabic_font"]}", monospace;
+        }}
+        .mark-panel label, #mark-dialog label {{ color: {p["text"]}; }}
+        .mark-panel button, #mark-dialog button {{
+          color: {p["text"]}; background: {p["surface"]}; border: none;
+          box-shadow: none; text-shadow: none; border-radius: 5px; padding: 4px 7px;
+          min-height: 22px; min-width: 14px; transition: background-color 100ms ease;
+        }}
+        .mark-panel.compact button {{padding:4px;min-width:12px;}}
+        .mark-panel entry text, .mark-panel scale value {{color:{p["text"]};}}
+        .mark-panel entry text selection {{background:{p["primary"]};color:{p["on_accent"]};}}
+        .mark-panel button:hover, #mark-dialog button:hover {{background: {p["hover"]};}}
+        .mark-panel button.active, .mark-panel button.active label, #mark-dialog button.active, #mark-dialog button.active label
+          {{background: {p["primary"]}; color: {p["on_accent"]};}}
+        .mark-panel button:disabled label {{color: {p["disabled"]};}}
+        .mark-panel entry {{ background: {p["elevated"]}; color: {p["text"]}; border-color: {p["focus"]}; }}
+        .mark-panel scale highlight {{ background: {p["primary"]}; }}
+        #mark-toast {{ padding: 7px 14px; color: {p["secondary"]}; }}
+        #mark-dialog {{padding: 18px;}}
+        #mark-dialog .title {{font-weight: bold;}}
+        """)
 
-    def load_page(self, index):
-        if 0 <= index < len(self.doc.pdf.pages):
-            self.index = index
-            self.drag = []
-            self.page = self.doc.base_page(index)
-            self.zoom(self.scale)
-            self.scroll.get_vadjustment().set_value(0)
-            self.update()
+    def notify(self, text):
+        self.toast.set_text(str(text))
+        self.toast.set_visible(True)
+        if self.timeout:
+            GLib.source_remove(self.timeout)
 
-    def fit(self, page=False):
-        w, h = self.page.get_size()
-        width = (self.scroll.get_allocated_width() - 22) / w
-        self.zoom(min(width, (self.scroll.get_allocated_height() - 8) / h) if page else width)
+        def hide():
+            self.toast.set_visible(False)
+            self.timeout = 0
+            return False
 
-    def zoom(self, scale):
-        w, h = self.page.get_size()
-        self.scale = max(0.05, min(6, scale, 32000 / max(w, h)))
-        self.layer = None
-        self.drag = []
-        self.canvas.set_size_request(math.ceil(w * self.scale), math.ceil(h * self.scale))
-        self.canvas.queue_draw()
-        self.update()
+        self.timeout = GLib.timeout_add(2800, hide)
 
-    def wheel(self, widget, event):
-        if event.state & CONTROL:
-            self.zoom(
-                self.scale * (1.15 if event.direction == Gdk.ScrollDirection.UP else 1 / 1.15)
-            )
+    def ask(self, title, message, choices):
+        loop = GLib.MainLoop()
+        result = None
+        dialog = Gtk.Window(title=title, transient_for=self.window, modal=True, resizable=False)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, name="mark-dialog")
+        dialog.set_child(body)
+        heading = Gtk.Label(label=title, xalign=0, wrap=True, max_width_chars=48)
+        heading.add_css_class("title")
+        body.append(heading)
+        body.append(Gtk.Label(label=message, xalign=0, wrap=True, max_width_chars=48))
+        row = Gtk.Box(spacing=8, halign=Gtk.Align.END)
+        body.append(row)
+
+        def finish(value=None):
+            nonlocal result
+            result = value
+            loop.quit()
             return True
+
+        keys = Gtk.EventControllerKey()
+        keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", lambda _, k, *args: k == Gdk.KEY_Escape and finish())
+        dialog.add_controller(keys)
+        dialog.connect("close-request", lambda *_: finish())
+        for i, value in enumerate(choices):
+            b = button(value, value, lambda v=value: finish(v))
+            b.set_focusable(True)
+            if not i:
+                b.add_css_class("active")
+            row.append(b)
+        dialog.set_focus(b)
+        self.modal = True
+        try:
+            dialog.present()
+            loop.run()
+        finally:
+            dialog.destroy()
+            self.modal = False
+        return result
+
+    def recover(self):
+        try:
+            for candidate, data in self.journal.candidates():
+                if tuple(data["version"]) != self.doc.version:
+                    self.notify("Recovery kept separately. This PDF has changed.")
+                    continue
+                choice = self.ask(
+                    "Restore pending annotations?",
+                    self.doc.path.name,
+                    ("Restore", "Discard", "Later"),
+                )
+                if choice == "Discard":
+                    candidate.clear()
+                if choice == "Restore":
+                    restore(self.doc, data)
+                    options = data["options"]
+                    self.tool, self.width = options["tool"], options["width"]
+                    self.colors.update(options["colors"])
+                    self.opacity.update(options["opacity"])
+                    for n in data["pages"]:
+                        self.refresh(int(n))
+                    self.update()
+                    self.persist()
+                    if self.journal.path.exists():
+                        candidate.clear()
+                    break
+        except Exception as e:
+            self.notify(f"Recovery retained. {e}")
+
+    def stop_writes(self):
+        for token in (self.delayed, self.deadline):
+            if token:
+                GLib.source_remove(token)
+        self.delayed = self.deadline = 0
+
+    def persist(self):
+        self.stop_writes()
+        try:
+            self.journal.write(
+                self.doc,
+                dict(tool=self.tool, width=self.width, colors=self.colors, opacity=self.opacity),
+            )
+        except Exception as e:
+            self.notify(f"Recovery write failed. Save manually. {e}")
         return False
 
-    def draw(self, canvas, ctx):
-        w, h = self.page.get_size()
-        ctx.scale(self.scale, self.scale)
-        ctx.set_source_rgb(1, 1, 1)
-        ctx.paint()
-        factor = self.scale * canvas.get_scale_factor()
-        # One bounded surface. Above the limit render through GTK's damage clip.
-        if w * h * factor * factor <= 8_000_000:
-            if self.layer is None:
-                self.layer = cairo.ImageSurface(
-                    cairo.FORMAT_RGB24, math.ceil(w * factor), math.ceil(h * factor)
-                )
-                self.layer.set_device_scale(factor, factor)
-                base = cairo.Context(self.layer)
-                base.set_source_rgb(1, 1, 1)
-                base.paint()
-                self.page.render(base)
-            ctx.set_source_surface(self.layer)
-            ctx.paint()
-        else:
-            self.page.render(ctx)
-        for mark in self.doc.marks.get(self.index, ()):
-            mark.draw(ctx)
-        if len(self.drag) > 1 and (mark := self.pending()):
-            mark.draw(ctx)
-
-    def point(self, event):
-        w, h = self.page.get_size()
-        return max(0, min(w, event.x / self.scale)), max(0, min(h, event.y / self.scale))
-
-    def color_key(self):
-        return "Highlight" if self.tool == "Highlight" else "Ink"
-
-    def color(self):
-        key = self.color_key()
-        return self.colors[key] or self.palette["warning" if key == "Highlight" else "primary"]
-
-    def pending(self):
-        if self.tool == "Ink":
-            return Mark.ink(self.color(), self.width, self.drag)
-        rects = selection(self.page, self.drag[0], self.drag[-1], self.tool)
-        if rects:
-            return Mark(self.tool, self.color(), 1.5, tuple(rects))
-
-    def press(self, canvas, event):
-        if event.button != 1 or event.type != Gdk.EventType.BUTTON_PRESS or not self.tool:
-            return False
-        x, y = self.point(event)
-        source = event.get_source_device()
-        if self.tool == "Erase" or (source and source.get_source() == Gdk.InputSource.ERASER):
-            if self.doc.erase(self.index, x, y):
-                self.refresh()
-        elif self.tool == "FreeText":
-            self.note(x, y)
-        else:
-            self.drag = [(x, y)]
-        return True
-
-    def motion(self, canvas, event):
-        if self.drag:
-            if self.tool != "Ink":
-                self.drag = self.drag[:1]
-            self.drag.append(self.point(event))
-            canvas.queue_draw()
-        return True
-
-    def release(self, canvas, event):
-        if event.button == 1 and self.drag:
-            self.drag.append(self.point(event))
-            mark = self.pending()
-            if mark:
-                self.doc.change(self.index, mark)
-            self.drag = []
-            self.update()
-        return True
-
-    def note(self, x, y):
-        dialog = Gtk.Dialog(title="Text note", transient_for=self, modal=True)
-        dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Add note", Gtk.ResponseType.OK)
-        entry = Gtk.Entry(width_chars=38, max_length=160, activates_default=True)
-        dialog.get_content_area().set_border_width(12)
-        dialog.get_content_area().add(entry)
-        dialog.set_default_response(Gtk.ResponseType.OK)
-        dialog.show_all()
-        ok = dialog.run() == Gtk.ResponseType.OK
-        text = entry.get_text().strip()
-        dialog.destroy()
-        if ok and text:
-            w, h = self.page.get_size()
-            width = min(w, 270)
-            height = min(h, 12 + 20 * math.ceil(len(text) / 22))
-            x, y = min(x, w - width), min(y, h - height)
-            self.doc.change(
-                self.index,
-                Mark("FreeText", self.color(), 1, ((x, y, x + width, y + height),), text=text),
-            )
-            self.update()
-
-    def color_dialog(self):
-        dlg = Gtk.ColorChooserDialog(title="Annotation color", transient_for=self)
-        dlg.set_use_alpha(False)
-        color = Gdk.RGBA()
-        color.parse(self.color())
-        dlg.set_rgba(color)
-        if dlg.run() == Gtk.ResponseType.OK:
-            c = dlg.get_rgba()
-            self.colors[self.color_key()] = (
-                "#" + bytes(round(v * 255) for v in (c.red, c.green, c.blue)).hex()
-            )
-        dlg.destroy()
-        self.update()
-
-    def thickness(self, delta):
-        self.width = max(1, min(32, self.width + delta))
-        self.update()
-
-    def toggle(self):
-        self.strip.set_visible(not self.strip.get_visible())
-
-    def choose(self, key):
-        self.drag = []
-        self.tool = TOOLS.get(key)
-        for k, b in self.buttons.items():
-            style = b.get_style_context()
-            (style.add_class if k == key else style.remove_class)("active")
-        self.update()
-
-    def update(self):
-        self.size.set_text(str(self.width))
-        self.swatch.get_child().set_markup(f'<span foreground="{self.color()}">●</span>')
+    def update(self, path=None):
+        for kind, b in self.buttons.items():
+            (b.add_css_class if kind == self.tool else b.remove_css_class)("active")
+        color = self.selected[2].color if self.selected else self.colors[self.tool]
+        self.swatch.get_child().set_markup(f'<span foreground="{color}" size="large">●</span>')
+        self.size.set_label(str(round(self.selected[2].width, 1) if self.selected else self.width))
         self.back.set_sensitive(bool(self.doc.undo))
         self.forward.set_sensitive(bool(self.doc.redo))
-        self.set_title(("• " if self.doc.dirty else "") + self.doc.path.name + " — Annotate")
-        self.status.set_text(
-            f"{self.index + 1} / {len(self.doc.pdf.pages)}    {self.scale:.0%}    "
-            f"{self.tool or 'View'}    PgUp / PgDn   ·   Tab tools   ·   F8 return"
-        )
-        self.canvas.queue_draw()
+        self.strip.set_visible(self.active and self.visible)
+        native.status(self.doc.dirty, self.active, path)
 
-    def refresh(self):
-        self.page = self.doc.base_page(self.index)
-        self.layer = None
+    def refresh(self, n):
+        removed = {i for page, i in self.doc.removed if page == n}
+        if removed == self.filtered.get(n, set()):
+            native.redraw(n)
+        elif removed:
+            with tempfile.TemporaryDirectory() as tmp:
+                path = os.path.join(tmp, "page.pdf")
+                with open(path, "wb") as stream:
+                    self.doc.filtered(n, stream)
+                native.redraw(n, path)
+        else:
+            native.redraw(n, "")
+        self.filtered[n] = removed
+
+    def changed(self, n):
+        if self.delayed:
+            GLib.source_remove(self.delayed)
+            self.delayed = 0
+        if self.doc.dirty:
+            self.delayed = GLib.timeout_add(350, self.persist)
+            if not self.deadline:
+                self.deadline = GLib.timeout_add(2000, self.persist)
+        else:
+            self.stop_writes()
+            self.journal.clear()
+        self.update()
+        self.refresh(n)
+
+    def select(self, item=None):
+        old, self.selected = self.selected, item
+        for current in (old, item):
+            if current:
+                native.redraw(current[0])
+
+    def cancel(self):
+        if self.inline:
+            self.overlay.remove_overlay(self.inline)
+            self.inline = None
+            self.commit_note = None
+            self.view.get_parent().grab_focus()
+        self.pan = None
+        if self.drag:
+            n = self.drag[0]
+            self.drag = None
+            native.redraw(n)
+        self.select()
+
+    def toggle(self):
+        if self.commit_note:
+            self.commit_note()
+        self.cancel()
+        self.space = False
+        self.active = not self.active
+        self.update()
+
+    def choose(self, kind):
+        if self.commit_note:
+            self.commit_note()
+        self.cancel()
+        self.tool = kind
         self.update()
 
     def history(self, redo):
-        index = self.doc.history(redo)
-        if index is not None:
-            if index != self.index:
-                self.load_page(index)
-            else:
-                self.refresh()
+        self.cancel()
+        n = self.doc.history(redo)
+        if n is not None:
+            self.changed(n)
 
-    def save(self, as_new=False):
-        path = self.doc.path
-        if (
-            as_new
-            or not os.access(path, os.W_OK)
-            or not os.access(path.parent, os.W_OK)
-            or not path.stat().st_mode & 0o222
-        ):
-            dlg = Gtk.FileChooserDialog(
-                title="Save annotated PDF", transient_for=self, action=Gtk.FileChooserAction.SAVE
-            )
-            dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Save", Gtk.ResponseType.OK)
-            dlg.set_do_overwrite_confirmation(True)
-            dlg.set_current_folder(str(path.parent))
-            dlg.set_current_name(path.stem + "-annotated.pdf")
-            ok = dlg.run() == Gtk.ResponseType.OK
-            target = dlg.get_filename()
-            dlg.destroy()
-            if not ok or not target:
-                return False
-            path = Path(target)
-        try:
-            self.doc.save(path)
-        except ERRORS as e:
-            alert(self, "Save failed. Your edits are still open.\n" + str(e))
-            return False
-        self.update()
-        self.status.set_text("Saved   ·   " + self.doc.path.name)
-        return True
-
-    def leave(self):
-        if self.doc.dirty:
-            dialog = Gtk.MessageDialog(
-                transient_for=self, modal=True, text="Save changes before returning?"
-            )
-            dialog.set_title("Unsaved annotations")
-            dialog.add_buttons(
-                "Discard",
-                Gtk.ResponseType.REJECT,
-                "Cancel",
-                Gtk.ResponseType.CANCEL,
-                "Save",
-                Gtk.ResponseType.ACCEPT,
-            )
-            dialog.set_default_response(Gtk.ResponseType.CANCEL)
-            response = dialog.run()
-            dialog.destroy()
-            if response != Gtk.ResponseType.REJECT and not (
-                response == Gtk.ResponseType.ACCEPT and self.save()
-            ):
-                return False
-        # The GLib file monitor refreshes in-place saves. Follow Save As only if
-        # this exact bus owner is still displaying the original document.
-        try:
-            if (
-                self.doc.path != self.source
-                and self.proxy.get_name_owner() == self.owner
-                and current(reader(self.proxy.get_name()))[0] == self.source
-            ):
-                self.proxy.call_sync(
-                    "OpenDocument",
-                    GLib.Variant("(ssi)", (str(self.doc.path), "", self.index)),
-                    Gio.DBusCallFlags.NO_AUTO_START,
-                    2000,
-                    None,
+    def edit(self, **properties):
+        if self.selected:
+            n, ref, mark = self.selected
+            if isinstance(ref, int) and len(self.doc.embedded(n, ref)) > 1:
+                self.notify("Multi-stroke groups can only be erased as a whole.")
+                return
+            if mark.kind == "Ink" and "width" in properties:
+                new = Mark.ink(
+                    mark.color, properties["width"], mark.points, mark.opacity, mark.pressure
                 )
-        except ERRORS:
-            pass
+            else:
+                new = replace(mark, **properties)
+            if new != mark:
+                self.doc.replace(n, ref, new)
+                self.selected = (n, new, new)
+                self.changed(n)
+
+    def thickness(self, delta):
+        self.width = max(
+            1, min(32, round(self.selected[2].width if self.selected else self.width) + delta)
+        )
+        self.edit(width=self.width)
+        self.update()
+
+    def input(self, box, entry, apply, *, note=False):
+        if self.inline:
+            self.overlay.remove_overlay(self.inline)
+
+        def close(commit=False):
+            if commit and apply() is False:
+                return
+            self.overlay.remove_overlay(self.inline)
+            self.inline = None
+            self.commit_note = None
+            self.view.get_parent().grab_focus()
+
+        box.append(button("Apply", "Apply (Enter)", lambda: close(True)))
+        box.append(button("×", "Cancel (Esc)", close))
+        entry.connect("activate", lambda *_: close(True))
+        keys = Gtk.EventControllerKey()
+
+        def pressed(_, k, *args):
+            if k == Gdk.KEY_F8:
+                self.toggle()
+                return True
+            if k == Gdk.KEY_Escape:
+                close()
+                return True
+            return False
+
+        keys.connect("key-pressed", pressed)
+        box.add_controller(keys)
+        self.inline = self.panel(box, 68 if self.visible else 12)
+        self.commit_note = (lambda: close(bool(entry.get_text().strip()))) if note else None
+        entry.grab_focus()
+
+    def palette(self):
+        if self.commit_note:
+            self.commit_note()
+        box = Gtk.Box(spacing=2)
+        color = self.selected[2].color if self.selected else self.colors[self.tool]
+        entry = Gtk.Entry(text=color, max_length=7, width_chars=8)
+        for value in COLORS:
+            b = button("●", value, lambda v=value: entry.set_text(v))
+            b.get_child().set_markup(f'<span foreground="{value}" size="large">●</span>')
+            box.append(b)
+        box.append(entry)
+        alpha = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 5, 100, 1)
+        alpha.set_size_request(116, -1)
+        alpha.set_draw_value(True)
+        alpha.set_value_pos(Gtk.PositionType.RIGHT)
+        alpha.set_value(
+            100 * (self.selected[2].opacity if self.selected else self.opacity[self.tool])
+        )
+        alpha.set_tooltip_text("Opacity (%)")
+        box.append(alpha)
+
+        def apply():
+            color = entry.get_text()
+            if not re.fullmatch("#[0-9A-Fa-f]{6}", color):
+                self.notify("Enter a color such as #FFCC00.")
+                return False
+            self.colors[self.tool] = color
+            self.opacity[self.tool] = alpha.get_value() / 100
+            self.edit(color=color, opacity=self.opacity[self.tool])
+            self.update()
+
+        self.input(box, entry, apply)
+
+    def note(self, n, x, y, existing=False):
+        box = Gtk.Box(spacing=5)
+        entry = Gtk.Entry(placeholder_text="Write a note", width_chars=35, max_length=160)
+        if existing:
+            entry.set_text(self.selected[2].text)
+        box.append(entry)
+
+        def apply():
+            text = entry.get_text().strip()
+            if not text:
+                return False
+            if existing:
+                self.edit(text=text)
+            else:
+                w, h = self.size_of(n)
+                left = max(0, min(x, w - 240))
+                top = max(0, min(y, h - 88))
+                rect = (left, top, min(w, left + 240), min(h, top + 88))
+                self.doc.change(
+                    n,
+                    Mark(
+                        "FreeText",
+                        self.colors["FreeText"],
+                        1,
+                        (rect,),
+                        text=text,
+                        opacity=self.opacity["FreeText"],
+                    ),
+                )
+                self.changed(n)
+
+        self.input(box, entry, apply, note=True)
+
+    def size_of(self, n):
+        if n not in self.sizes:
+            self.sizes[n] = self.doc.view.get_page(n).get_size()
+        return self.sizes[n]
+
+    def preview(self):
+        n, points, pressures = self.drag
+        kind = self.tool
+        color = self.colors[kind]
+        opacity = self.opacity[kind]
+        if kind == "Ink":
+            return Mark.ink(color, self.width, points, opacity, pressures)
+        areas = selection(self.doc.view.get_page(n), points[0], points[-1], kind)
+        if areas:
+            return Mark(kind, color, min(self.width, 3), tuple(areas), opacity=opacity)
+
+    def draw(self, n, ctx, w, h):
+        if not self.doc.marks.get(n) and not (
+            self.drag and self.drag[0] == n or self.selected and self.selected[0] == n
+        ):
+            return
+        width, height = self.size_of(n)
+        ctx.scale(w / width, h / height)
+        for mark in self.doc.marks.get(n, ()):
+            mark.draw(ctx)
+        if self.drag and self.drag[0] == n and len(self.drag[1]) > 1:
+            mark = self.preview()
+            if mark:
+                mark.draw(ctx)
+        if self.selected and self.selected[0] == n:
+            ctx.set_source_rgb(0.1, 0.5, 0.9)
+            ctx.set_line_width(1)
+            ctx.set_dash([3, 2])
+            for x, y, r, b in self.selected[2].rects:
+                ctx.rectangle(x - 2, y - 2, r - x + 4, b - y + 4)
+            ctx.stroke()
+
+    def finish(self):
+        n, points, _ = self.drag
+        mark = self.preview() if len(points) > 1 else None
+        self.drag = None
+        if mark:
+            self.doc.change(n, mark)
+            self.changed(n)
+        else:
+            native.redraw(n)
+
+    def pointer(self, action, button, n, x, y, u, v, w, h, pressure):
+        if self.modal or self.inline:
+            return True
+        if action == "press" and (button == 2 or self.space):
+            self.pan = (x, y)
+            return True
+        if self.pan:
+            for coord, prev, adj in zip(
+                (x, y), self.pan, (self.view.get_hadjustment(), self.view.get_vadjustment())
+            ):
+                adj.set_value(adj.get_value() + prev - coord)
+            self.pan = None if action == "release" else (x, y)
+            return True
+        if self.drag and n != self.drag[0]:
+            self.finish()
+        if n < 0 or w <= 0 or h <= 0 or action != "press" and not self.drag:
+            return action == "release"
+        width, height = self.size_of(n)
+        point = (max(0, min(width, u * width / w)), max(0, min(height, v * height / h)))
+        force = 0.25 + 0.75 * min(1, pressure) if pressure >= 0 else 1
+        if action == "press":
+            self.cancel()
+            if self.tool in ("Erase", "Select", "FreeText"):
+                found = self.doc.find(n, *point)
+                if found and self.tool == "Erase":
+                    self.doc.replace(n, found[0], None)
+                    self.changed(n)
+                elif self.tool == "Select":
+                    self.select((n, *found) if found else None)
+                    self.update()
+                elif self.tool == "FreeText":
+                    existing = found and found[1].kind == "FreeText"
+                    if existing:
+                        self.select((n, *found))
+                    self.note(n, *point, existing)
+            else:
+                self.drag = (n, [point], [force] if pressure >= 0 else [])
+        elif self.drag:
+            _, points, pressures = self.drag
+            if math.dist(points[-1], point) > 0.35:
+                if self.tool == "Ink" and len(points) > 1 and action != "release":
+                    # A short three-sample filter reduces jitter without moving endpoints.
+                    points[-1] = tuple(
+                        (a + 6 * b + c) / 8 for a, b, c in zip(points[-2], points[-1], point)
+                    )
+                points.append(point)
+                if pressures:
+                    pressures.append(force)
+                native.redraw(n)
+            if action == "release":
+                self.finish()
         return True
 
-    def key(self, window, event):
-        name = Gdk.keyval_name(event.keyval) or ""
+    def release_space(self):
+        self.space = False
+
+    def key(self, code, state):
+        if self.modal or self.inline:
+            return True
+        mods = Gdk.ModifierType(state)
+        name = Gdk.keyval_name(code) or ""
         key = name.lower()
-        shift = bool(event.state & Gdk.ModifierType.SHIFT_MASK)
-        if event.state & CONTROL:
+        if mods & Gdk.ModifierType.CONTROL_MASK:
+            shift = bool(mods & Gdk.ModifierType.SHIFT_MASK)
             if key == "s":
                 self.save(shift)
-            elif key == "z":
+            elif key == "z" and self.active:
                 self.history(shift)
             else:
                 return False
-        elif key in TOOLS:
-            self.choose(key)
-        elif key == "c":
-            self.color_dialog()
-        elif key == "tab":
+        elif mods & (Gdk.ModifierType.SUPER_MASK | Gdk.ModifierType.ALT_MASK):
+            return False
+        elif key == "f8":
             self.toggle()
+        elif not self.active:
+            return False
+        elif key == "escape":
+            if self.drag or self.selected or self.pan:
+                self.cancel()
+                self.update()
+            else:
+                self.toggle()
+        elif key in TOOLS:
+            self.choose(TOOLS[key][0])
+        elif key == "c":
+            self.palette()
+        elif key == "space":
+            self.space = True
         elif key in ("bracketleft", "bracketright"):
             self.thickness(1 if key == "bracketright" else -1)
-        elif key == "escape" and self.drag:
-            self.drag = []
+        elif key == "tab":
+            self.visible = not self.visible
             self.update()
-        elif key == "escape" and self.tool:
-            self.choose(None)
-        elif key in ("f8", "escape"):
-            self.close()
-        elif key in ("page_up", "page_down"):
-            self.load_page(self.index + (1 if key == "page_down" else -1))
-        elif key in ("plus", "equal", "minus"):
-            self.zoom(self.scale * (1 / 1.15 if key == "minus" else 1.15))
-        elif key == "0":
-            self.fit()
+        elif key == "delete" and self.selected:
+            n, ref, _ = self.selected
+            self.select()
+            self.doc.replace(n, ref, None)
+            self.changed(n)
+        elif key == "return" and self.selected and self.selected[2].kind == "FreeText":
+            self.note(self.selected[0], 0, 0, True)
         else:
             return False
         return True
 
+    def destination(self):
+        dialog = Gtk.FileDialog(title="Save annotated PDF")
+        dialog.set_initial_folder(Gio.File.new_for_path(str(self.doc.path.parent)))
+        dialog.set_initial_name(self.doc.path.stem + "-annotated.pdf")
+        loop = GLib.MainLoop()
+        target = None
 
-def main(name=""):
-    try:
-        proxy = reader(name)
-        path, index = current(proxy)
-        doc = Document(path)
+        def ready(dialog, result):
+            nonlocal target
+            try:
+                target = dialog.save_finish(result).get_path()
+            except GLib.Error:
+                pass
+            finally:
+                loop.quit()
+
+        self.modal = True
         try:
-            window = Editor(doc, index, proxy)
-            window.present()
-            Gtk.main()
+            dialog.save(self.window, None, ready)
+            loop.run()
         finally:
-            doc.close()
-    except ERRORS as e:
-        alert(None, str(e))
-        return 1
-    return 0
+            self.modal = False
+        return target
+
+    def save(self, copy=False):
+        if self.modal:
+            return False
+        try:
+            if self.commit_note:
+                self.commit_note()
+            if self.drag:
+                self.finish()
+            path = self.doc.path
+            if not copy and not self.doc.dirty:
+                self.notify("No pending annotations")
+                return True
+            if not copy and path.exists() and identity(path) == self.doc.version:
+                st = path.stat()
+                copy = not (
+                    st.st_uid == os.getuid()
+                    and st.st_nlink == 1
+                    and st.st_mode & 0o222
+                    and os.access(path, os.W_OK)
+                    and os.access(path.parent, os.W_OK)
+                )
+            target = self.destination() if copy else None
+            if copy and not target:
+                return False
+            self.doc.save(target)
+            self.stop_writes()
+            self.update(str(self.doc.path))
+            previous, self.journal = self.journal, Journal(self.doc.path)
+            try:
+                previous.clear()
+            except OSError as e:
+                previous.unlock()
+                self.notify(f"Saved. Could not remove old recovery record. {e}")
+                return True
+            self.notify("Saved · " + self.doc.path.name)
+            return True
+        except Exception as e:
+            self.notify(f"Save failed. {e}")
+            return False
+
+    def reload(self):
+        if self.modal:
+            return False
+        try:
+            changed = identity(self.doc.path) != self.doc.version
+        except OSError:
+            changed = True
+        if changed and (self.doc.dirty or self.drag or self.commit_note):
+            self.notify("PDF changed externally. Pending annotations kept. Use Save As.")
+        return changed and not self.doc.dirty and not self.drag and not self.commit_note
+
+    def confirm(self):
+        if self.modal:
+            return False
+        if self.commit_note:
+            self.commit_note()
+        if self.drag:
+            self.finish()
+        if not self.doc.dirty:
+            return True
+        answer = self.ask(
+            f"Save changes to {self.doc.path.name}?",
+            "Your annotations have not been saved.",
+            ("Save", "Discard", "Cancel"),
+        )
+        if answer == "Discard":
+            self.stop_writes()
+            self.journal.clear()
+            self.doc.saved = (self.doc.current(), self.doc.removed.copy())
+            return True
+        return answer == "Save" and self.save()
+
+    def dispose(self):
+        self.stop_writes()
+        if self.timeout:
+            GLib.source_remove(self.timeout)
+        self.view.get_hadjustment().disconnect(self.resize_id)
+        self.monitor.disconnect(self.monitor_id)
+        self.monitor.cancel()
+        if self.doc.dirty:
+            self.persist()
+        self.journal.unlock()
+        self.doc.close()
+        for widget in (self.strip, self.toast, self.inline):
+            if widget:
+                self.overlay.remove_overlay(widget)
+        Gtk.StyleContext.remove_provider_for_display(self.window.get_display(), self.css)
+        # GTK owns the clicked closures. Break their references to page data
+        # and the reader when a document is replaced in the same process.
+        self.__dict__.clear()

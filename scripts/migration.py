@@ -65,11 +65,15 @@ def capture(folder):
 def finish(folder, mode):
     index = json.loads((folder / "index.json").read_text())
     expected = set(map(str, paths()))
-    legacy = expected - {
+    previous = expected - {
+        str(model.HOME / ".local/bin/zdwm-zathura"),
+        str(model.DATA.parent / "applications/zdwm-zathura.desktop"),
+    }
+    legacy = previous - {
         str(model.CONFIG.parent / "zathura/zathurarc"),
         str(model.HOME / ".local/bin/zdwm-pdf-annotate"),
     }
-    model.require(set(index) in (expected, legacy), "Run with the original user and XDG paths")
+    model.require(set(index) in (expected, previous, legacy), "Run with the original user and XDG paths")
     if mode == "seal":
         for filename, record in index.items():
             model.require("after" not in record, "Already sealed")

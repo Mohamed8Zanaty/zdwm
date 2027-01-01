@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.3.0] - 2027-01-01
+
+- Embed annotation controls and page drawing in the original Zathura window.
+- Keep pending marks and undo history between F8 toggles, with explicit saving and a close guard.
+- Add per-document crash recovery, editable notes, selection, color and opacity controls.
+- Build the pinned reader separately on Void and verify the installed workflow on isolated X11 displays.
+
 ## [2.2.0] - 2027-01-01
 
 - Integrate Zathura with the four desktop palettes, XDG defaults and Yazi.

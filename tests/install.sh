@@ -2,18 +2,26 @@
 set -eu
 cd -- "$(dirname -- "$0")/.."
 umask 077
+user_tools="${XDG_DATA_HOME:-$HOME/.local/share}/zdwm"
 work=$(mktemp -d)
 trap 'python3 -c "import shutil,sys;shutil.rmtree(sys.argv[1])" "$work"' EXIT
 export HOME="$work/another user" XDG_CONFIG_HOME="$work/cfg dir" XDG_DATA_HOME="$work/data" XDG_STATE_HOME="$work/state"
 unset ZDWM_SOCKET ZDWM_GEN DISPLAY DBUS_SESSION_BUS_ADDRESS
 export PATH="$HOME/.local/bin:$PATH"
+if [ -d "$user_tools/tools/pdf-20261223" ]; then
+    mkdir -p "$XDG_DATA_HOME/zdwm/tools"
+    ln -s "$user_tools/tools/pdf-20261223" "$XDG_DATA_HOME/zdwm/tools/"
+    ln -s "$user_tools/python" "$XDG_DATA_HOME/zdwm/python"
+fi
 mkdir -p "$HOME/.local/bin" "$work/a checkout"
-cp -R assets bin config dwm scripts themes zdwm wallpapers install.sh uninstall.sh "$work/a checkout/"
+cp -R patches assets bin config dwm scripts themes zdwm wallpapers install.sh uninstall.sh "$work/a checkout/"
 cd "$work/a checkout"
 mkdir -p "$XDG_CONFIG_HOME/zathura"
+printf '[Default Applications]\napplication/pdf=existing.desktop;\n' > "$XDG_CONFIG_HOME/mimeapps.list"
 printf 'set zoom-step 12\n' > "$XDG_CONFIG_HOME/zathura/zathurarc"
 ./install.sh --dry-run
-test ! -e "$XDG_DATA_HOME/zdwm"
+test ! -e "$XDG_DATA_HOME/zdwm/current"
+test ! -e "$XDG_DATA_HOME/zdwm/releases"
 ln -s "$work/foreign" "$HOME/.local/bin/zdwm"
 if ./install.sh --minimal; then exit 1; fi
 test -L "$HOME/.local/bin/zdwm"
@@ -43,10 +51,10 @@ target=$(readlink "$XDG_DATA_HOME/zdwm/current")
 ./install.sh --full
 test "$(readlink "$XDG_DATA_HOME/zdwm/current")" = "$target"
 ./install.sh --upgrade
-test -x "$HOME/.local/bin/zdwm-pdf-annotate"
+test -x "$HOME/.local/bin/zdwm-zathura"
 test "$(grep -c '^include ' "$XDG_CONFIG_HOME/zathura/zathurarc")" = 1
 grep -q '^set zoom-step 12$' "$XDG_CONFIG_HOME/zathura/zathurarc"
-grep -q '^application/pdf=org.pwmt.zathura.desktop;' "$XDG_CONFIG_HOME/mimeapps.list"
+grep -q '^application/pdf=zdwm-zathura.desktop;' "$XDG_CONFIG_HOME/mimeapps.list"
 ./install.sh --rollback
 test ! -e "$XDG_DATA_HOME/applications/zdwm-control-center.desktop"
 ./install.sh --rollback
@@ -61,7 +69,9 @@ if ./uninstall.sh; then exit 1; fi
 test -f "$XDG_DATA_HOME/zdwm/current/foreign"
 unlink "$XDG_DATA_HOME/zdwm/current/foreign"
 ./uninstall.sh
-test ! -L "$HOME/.local/bin/zdwm-pdf-annotate"
+test ! -L "$HOME/.local/bin/zdwm-zathura"
+test ! -L "$XDG_DATA_HOME/applications/zdwm-zathura.desktop"
+grep -q '^application/pdf=existing.desktop;' "$XDG_CONFIG_HOME/mimeapps.list"
 test "$(cat "$XDG_CONFIG_HOME/zathura/zathurarc")" = "set zoom-step 12"
 test ! -L "$HOME/.local/bin/zdwm"
 test -f "$XDG_CONFIG_HOME/zdwm/config.toml"

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Run the private build beside the immutable integration modules.
+set -eu
+root=$(dirname "$(dirname "$(readlink -f "$0")")")
+legacy="${XDG_DATA_HOME:-$HOME/.local/share}/zdwm/tools/pdf-20261223/lib"
+if [ -d "$legacy/zathura" ] && [ ! -d /usr/lib/zathura ]; then
+    export LD_LIBRARY_PATH="$legacy${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    exec "$root/libexec/zathura" --plugins-dir="$legacy/zathura" "$@"
+fi
+exec "$root/libexec/zathura" "$@"

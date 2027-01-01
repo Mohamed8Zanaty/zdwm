@@ -33,6 +33,9 @@ def fixture(path, count=6):
             scan.set_font_size(24)
             scan.move_to(60, 95)
             scan.show_text("Scanned page")
+            for y in range(220, 700, 80):
+                scan.move_to(70, y)
+                scan.show_text(f"Survey point  /  {y}")
             ctx.set_source_surface(im)
             ctx.paint()
         else:
@@ -106,7 +109,7 @@ class Config(unittest.TestCase):
             rc = render.render(c, "revision")["zathurarc"]
             self.assertIn(render.palette(c)["surface"], rc)
             self.assertIn("set recolor false\n", rc)
-            self.assertIn("zdwm-pdf-annotate $DBUS", rc)
+            self.assertNotIn("zdwm-pdf-annotate", rc)
             self.assertNotIn("$FILE", rc)
         with self.assertRaises(ValueError):
             model.validate(dict(pen_width=0))
@@ -121,7 +124,7 @@ class Config(unittest.TestCase):
         self.assertEqual(pdf_config.associations(after, pdf_config.ENTRY), after)
         self.assertEqual(pdf_config.associations(before, None), before)
         self.assertIn("text/plain=editor.desktop;", after)
-        self.assertIn("application/pdf=org.pwmt.zathura.desktop;other.desktop;", after)
+        self.assertIn("application/pdf=zdwm-zathura.desktop;other.desktop;", after)
         rc = "map a quit\n"
         self.assertEqual(
             pdf_config.configure(pdf_config.configure(rc)), pdf_config.INCLUDE + "\n" + rc
@@ -191,7 +194,6 @@ class Annotation(unittest.TestCase):
         self.assertEqual(other.pdf.Root.Outlines.Count, d.pdf.Root.Outlines.Count)
         self.assertFalse(other.erase(1, 108, 83))
         self.assertTrue(other.erase(1, 90, 75))
-        self.assertEqual(other.base_page(1).get_size(), p.get_size())
         other.save()
         self.assertNotIn("/Ink", [str(a.Subtype) for a in self.open().pdf.pages[1].Annots])
 
@@ -268,3 +270,102 @@ class Annotation(unittest.TestCase):
         self.doc.pdf.save(self.path, encryption=pdf.Encryption(owner="test", user=""))
         with self.assertRaisesRegex(ValueError, "Encrypted"):
             self.open()
+
+    def test_saved_boundary_and_properties(self):
+        from dataclasses import replace
+
+        d = self.doc
+        d.change(0, self.stroke)
+        first = replace(self.stroke, color="#aabbcc", opacity=0.62)
+        d.replace(0, self.stroke, first)
+        d.save()
+        d.history(False)
+        self.assertTrue(d.dirty)
+        self.assertEqual(d.marks[0], [self.stroke])
+        d.history(True)
+        self.assertFalse(d.dirty)
+        d.replace(0, first, None)
+        self.assertTrue(d.dirty)
+        d.history(False)
+        self.assertFalse(d.dirty)
+        d.save()
+        other = self.open()
+        self.assertEqual(len(other.pdf.pages[0].Annots), 3)
+        self.assertEqual(other.find(0, 90, 75)[1].color, "#aabbcc")
+        self.assertAlmostEqual(other.find(0, 90, 75)[1].opacity, 0.62)
+
+    def test_private_journal_and_conflicting_sessions(self):
+        from zdwm import pdf_recovery as recovery
+
+        self.enterContext(patch.object(recovery, "STATE", self.root))
+        d = self.doc
+        d.change(0, self.stroke)
+        first, second = recovery.Journal(self.path), recovery.Journal(self.path)
+        self.addCleanup(first.clear)
+        self.addCleanup(second.clear)
+        first.write(d, {})
+        second.write(d, {})
+        self.assertEqual(first.path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(first.folder.stat().st_mode & 0o777, 0o700)
+        self.assertNotEqual(first.path, second.path)
+        self.assertEqual(list(second.candidates()), [])
+        first.unlock()
+        for candidate, data in second.candidates():
+            restored = self.open()
+            recovery.restore(restored, data)
+            self.assertEqual(d.marks, restored.marks)
+            self.assertTrue(restored.dirty)
+            self.path.touch()
+            with self.assertRaisesRegex(ValueError, "changed externally"):
+                recovery.restore(restored, data)
+            candidate.clear()
+        self.assertFalse(first.path.exists())
+        self.assertTrue(second.path.exists())
+
+    def test_journal_after_save_and_undo(self):
+        from zdwm.pdf_recovery import changes, restore
+
+        d = self.doc
+        d.change(1, self.stroke)
+        d.save()
+        d.history(False)
+        d.change(3, self.stroke)
+        reopened = self.open()
+        restore(reopened, dict(version=d.version, pages=changes(d)))
+        self.assertTrue(reopened.dirty)
+        self.assertEqual(reopened.removed, {(1, 1)})
+        self.assertEqual(reopened.marks[3], [self.stroke])
+        reopened.save()
+        again = self.open()
+        self.assertEqual(len(again.pdf.pages[1].Annots), 1)
+        self.assertEqual(str(again.pdf.pages[3].Annots[-1].Subtype), "/Ink")
+
+    def test_failed_journal_update_retains_last_version(self):
+        from zdwm import pdf_recovery as recovery
+
+        self.enterContext(patch.object(recovery, "STATE", self.root))
+        j = recovery.Journal(self.path)
+        self.addCleanup(j.clear)
+        self.doc.change(0, self.stroke)
+        j.write(self.doc, {})
+        previous = j.path.read_bytes()
+        self.doc.change(2, self.stroke)
+        with patch("os.replace", side_effect=OSError("No space left on device")):
+            with self.assertRaises(OSError):
+                j.write(self.doc, {})
+        self.assertEqual(previous, j.path.read_bytes())
+        self.assertTrue(self.doc.dirty)
+        self.assertEqual(self.original, self.path.read_bytes())
+
+    def test_missing_or_tampered_source(self):
+        from zdwm import pdf_build
+
+        with patch.dict("os.environ", {"ZDWM_ZATHURA_SOURCE": str(self.path)}):
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                pdf_build.archive()
+        with (
+            patch("shutil.which", return_value=None),
+            patch.object(pdf_build, "reusable", return_value=False),
+        ):
+            self.assertIn("meson", pdf_build.dependencies())
+            self.assertIn("python3-devel", pdf_build.dependencies())

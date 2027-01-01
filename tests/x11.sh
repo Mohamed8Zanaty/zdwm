@@ -3,13 +3,18 @@
 set -eu
 cd -- "$(dirname -- "$0")/.."
 umask 077
+user_tools="${XDG_DATA_HOME:-$HOME/.local/share}/zdwm"
 tmp=$(mktemp -d)
-reader_entry="${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.pwmt.zathura.desktop"
 export HOME="$tmp/demo home" XDG_RUNTIME_DIR="$tmp/run" XAUTHORITY="$tmp/auth"
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
 unset DISPLAY DBUS_SESSION_BUS_ADDRESS XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME XDG_CONFIG_DIRS XDG_DATA_DIRS WAYLAND_DISPLAY GTK_THEME QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM ZDWM_SOCKET ZDWM_GEN FONTCONFIG_FILE
 export XDG_DATA_HOME="$HOME/.local/share"
 export XDG_CURRENT_DESKTOP=test XDG_SESSION_TYPE=x11 PATH="$HOME/.local/bin:$PATH"
+if [ -d "$user_tools/tools/pdf-20261223" ]; then
+    mkdir -p "$XDG_DATA_HOME/zdwm/tools"
+    ln -s "$user_tools/tools/pdf-20261223" "$XDG_DATA_HOME/zdwm/tools/"
+    ln -s "$user_tools/python" "$XDG_DATA_HOME/zdwm/python"
+fi
 export PYTHONDONTWRITEBYTECODE=1
 ./install.sh --full </dev/null
 cookie=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
@@ -37,9 +42,6 @@ for size in 1366x768 1920x1080 2700x900; do
     export DISPLAY=":$number"
     xauth add "$DISPLAY" . "$cookie"
     if [ "$size" = 1366x768 ] && [ "${ZDWM_PICKER_ONLY:-0}" != 1 ]; then
-        if [ -f "$reader_entry" ]; then
-            cp "$reader_entry" "$XDG_DATA_HOME/applications/"
-        fi
         ZDWM_PDF_TEST_HOME="$HOME" XDG_CURRENT_DESKTOP=dwm GSK_RENDERER=cairo dbus-run-session -- python3 tests/pdf_x11.py
     fi
     picker_args=()

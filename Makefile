@@ -5,8 +5,8 @@ build:
 check:
 	python3 -m compileall -q zdwm scripts tests
 	python3 -m unittest discover -s tests -v
-	ruff check zdwm scripts tests bin/zdwm bin/zdwm-files bin/zdwm-pdf-annotate emerald-install.py
-	shellcheck install.sh uninstall.sh scripts/*.sh tests/*.sh config/emerald-midnight/bin/*
+	ruff check zdwm scripts tests bin/zdwm bin/zdwm-files emerald-install.py
+	shellcheck bin/zdwm-zathura install.sh uninstall.sh scripts/*.sh tests/*.sh config/emerald-midnight/bin/*
 	desktop-file-validate assets/*.desktop
 test: check
 	tests/install.sh </dev/null

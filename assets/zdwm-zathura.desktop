@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Zathura (zdwm)
+Comment=Read and annotate PDF documents
+Exec=zdwm-zathura %U
+Icon=org.pwmt.zathura
+Terminal=false
+Categories=Office;Viewer;
+MimeType=application/pdf;application/x-pdf;application/acrobat;application/nappdf;image/pdf;
+Keywords=PDF;Read;Highlight;Annotate;

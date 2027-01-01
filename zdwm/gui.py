@@ -508,7 +508,7 @@ class Center(QWidget, Panels):
                 label(
                     "F8  Edit or return     Ctrl+R  Dark pages     Tab  Index     F11  Fullscreen\n"
                     "H  Highlight     P  Pen     E  Erase     T  Note     U  Underline     S  Strike\n"
-                    "C  Color     [ ]  Width     Tab  Toolbar     Esc  Cancel or exit\n"
+                    "V  Select     Delete  Remove     C  Color     [ ]  Width     Tab  Toolbar     Esc  Cancel or exit\n"
                     "Ctrl+Z / Ctrl+Shift+Z  Undo / Redo     Ctrl+S / Ctrl+Shift+S  Save / Save As",
                     wrap=True,
                 ),
@@ -688,7 +688,7 @@ class Center(QWidget, Panels):
 
             from .pdf_config import ENTRY
 
-            values = {"Zathura": "Zathura"}
+            values = {"Zathura (zdwm)": "Zathura"}
             for app in Gio.AppInfo.get_all_for_type("application/pdf"):
                 if app.get_id() and app.get_id() != ENTRY and app.get_name() not in values:
                     values[app.get_name()] = app.get_id()

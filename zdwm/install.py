@@ -30,7 +30,10 @@ RECEIPT = STATE / "session-entry"
 CLI = HOME / ".local/bin/zdwm"
 GUI = DATA.parent / "applications/zdwm-control-center.desktop"
 LINKS = {
+    # Retire the v2.2 launcher on upgrade and restore it only on rollback.
     CLI.with_name("zdwm-pdf-annotate"): CURRENT / "bin/zdwm-pdf-annotate",
+    CLI.with_name("zdwm-zathura"): CURRENT / "bin/zdwm-zathura",
+    GUI.with_name("zdwm-zathura.desktop"): CURRENT / "assets/zdwm-zathura.desktop",
     CLI: CURRENT / "bin/zdwm",
     CLI.with_name("zdwm-files"): CURRENT / "bin/zdwm-files",
     GUI.with_name("zdwm-files.desktop"): CURRENT / "assets/zdwm-files.desktop",
@@ -64,11 +67,14 @@ def dependencies(mode, gui):
 
     missing = {p for h, p in HEADER.items() if not (Path("/usr/include") / h).exists()}
     missing.update(pkg for cmd, pkg in REQUIRED.items() if not shutil.which(cmd))
+    from . import pdf_build
+
     missing.update(backend_packages())
+    missing.update(pdf_build.dependencies())
     for module, package in (("cairo", "python3-cairo"), ("pikepdf", "python3-pikepdf")):
         if not importlib.util.find_spec(module):
             missing.add(package)
-    for typelib, package in (("Gtk-3.0", "gtk+3"), ("Poppler-0.18", "poppler-glib")):
+    for typelib, package in (("Gtk-4.0", "gtk4"), ("Poppler-0.18", "poppler-glib")):
         if not Path(f"/usr/lib/girepository-1.0/{typelib}.typelib").is_file():
             missing.add(package)
     if not Path("/usr/include/stdlib.h").is_file():
@@ -187,7 +193,7 @@ def build(folder, gui):
                 ".portal",
                 ".css",
                 ".rasi",
-            } and f.name not in ("Makefile", "LICENSE", "zdwm", "zdwm-files", "zdwm-pdf-annotate"):
+            } and f.name not in ("Makefile", "LICENSE", "zdwm", "zdwm-files", "zdwm-zathura"):
                 continue
             if (
                 directory == "config"
@@ -209,6 +215,12 @@ def build(folder, gui):
                 compile(dest.read_bytes(), str(dest), "exec")
             if f.suffix == ".sh":
                 sp.run(["bash", "-n", dest], check=True)
+    if platform.freedesktop_os_release().get("ID") == "void":
+        from . import pdf_build
+
+        pdf_build.build(folder)
+    else:
+        print("Desktop-only build outside Void. Native PDF build requires Void Linux.")
     # D-Bus activation can precede the desktop's PATH setup.
     service = "org.freedesktop.impl.portal.desktop.zdwm"
     (folder / "assets" / (service + ".service")).write_text(
@@ -399,9 +411,9 @@ def main():
         gui = (CURRENT / "variant").read_text() == "widgets"
     print("Void Linux", platform.machine(), mode, "·", CLI, flush=True)
     safe_links()
-    missing, extras = dependencies(mode, gui)
+    missing, extras = (set(), set()) if args.rollback else dependencies(mode, gui)
     print("Missing required packages", *sorted(missing or {"none"}))
-    print("PDF reader · Zathura with one PDF backend and on-demand GTK annotations")
+    print("PDF reader · Zathura with one PDF backend and native GTK 4 annotations")
     print("Optional integrations", *sorted(extras or {"complete"}))
     want = missing | (extras if args.full else set())
     if args.dry_run:

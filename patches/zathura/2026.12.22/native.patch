@@ -1,0 +1,270 @@
+--- vanilla/meson.build
++++ zathura-2026.12.22/meson.build
+@@ -58,7 +58,8 @@
+ sqlite = dependency('sqlite3', version: '>=3.35.0')
+ xxhash = dependency('libxxhash')
+
+-build_dependencies = [libm, girara, glib, gio, gthread, gmodule, gtk4, cairo, magic, json_glib, xxhash]
++# zdwm native annotations (altered Zathura)
++build_dependencies = [dependency('python3-embed'), dependency('pygobject-3.0'), dependency('py3cairo'), libm, girara, glib, gio, gthread, gmodule, gtk4, cairo, magic, json_glib, xxhash]
+
+ # defines
+ defines = [
+@@ -122,6 +123,7 @@
+   'girara-gtk/shortcuts.c',
+   'girara-gtk/statusbar.c',
+   'girara-gtk/utils.c',
++  'zathura/zdwm.c',
+   'zathura/adjustment.c',
+   'zathura/bookmarks.c',
+   'zathura/callbacks.c',
+@@ -219,6 +221,7 @@
+ zathura = executable(
+   'zathura',
+   files('zathura/main.c'),
++  install_tag: 'zdwm-reader',
+   dependencies: build_dependencies + [libzathura_dep],
+   install: true,
+   include_directories: include_directories,
+--- vanilla/zathura/callbacks.c
++++ zathura-2026.12.22/zathura/callbacks.c
+@@ -1,4 +1,5 @@
+ /* SPDX-License-Identifier: Zlib */
++#include "zdwm.h"
+
+ #include "callbacks.h"
+
+@@ -29,6 +30,9 @@
+ #include "dbus-interface.h"
+
+ void cb_destroy(GtkWidget* widget, zathura_t* zathura) {
++  if (!widget && !zdwm_may_close()) {
++    return;
++  }
+   /* hide the window on quit while the cleanup runs */
+   if (widget == NULL && zathura != NULL && zathura->ui.session != NULL && zathura->ui.session->gtk.window != NULL) {
+     gtk_widget_set_visible(zathura->ui.session->gtk.window, FALSE);
+@@ -802,7 +806,9 @@
+   }
+
+   if (zathura_has_document(zathura) == true) {
+-    document_close(zathura, false);
++    if (!document_close(zathura, false)) {
++      return FALSE;
++    }
+   }
+
+   document_open_idle(zathura, path, NULL, ZATHURA_PAGE_NUMBER_UNSPECIFIED, NULL, NULL, NULL, NULL);
+--- vanilla/zathura/commands.c
++++ zathura-2026.12.22/zathura/commands.c
+@@ -300,7 +300,9 @@
+     return false;
+   } else if (argc >= 1) {
+     if (zathura_has_document(zathura) == true) {
+-      document_close(zathura, false);
++      if (!document_close(zathura, false)) {
++        return false;
++      }
+     }
+
+     document_open_idle(zathura, girara_list_nth(argument_list, 0),
+--- vanilla/zathura/dbus-interface.c
++++ zathura-2026.12.22/zathura/dbus-interface.c
+@@ -199,7 +199,10 @@
+   gint page                  = ZATHURA_PAGE_NUMBER_UNSPECIFIED;
+   g_variant_get(parameters, "(ssi)", &filename, &password, &page);
+
+-  document_close(zathura, false);
++  if (zathura_has_document(zathura) && !document_close(zathura, false)) {
++    g_dbus_method_invocation_return_value(invocation, g_variant_new("(b)", false));
++    return;
++  }
+   document_open_idle(zathura, filename, strlen(password) > 0 ? password : NULL, page, NULL, NULL, NULL, NULL);
+
+   GVariant* result = g_variant_new("(b)", true);
+--- vanilla/zathura/document.c
++++ zathura-2026.12.22/zathura/document.c
+@@ -1,4 +1,5 @@
+ /* SPDX-License-Identifier: Zlib */
++#include "zdwm.h"
+
+ #include "document.h"
+
+@@ -184,6 +185,15 @@
+   return error;
+ }
+
++void zdwm_saved_path(zathura_document_t* doc, const char* path) {
++  g_free(doc->file_path);
++  g_free(doc->basename);
++  g_clear_pointer(&doc->uri, g_free);
++  doc->file_path = g_strdup(path);
++  doc->basename = g_path_get_basename(path);
++  doc->hash_computed = false;
++}
++
+ const char* zathura_document_get_path(zathura_document_t* document) {
+   if (document == NULL) {
+     return NULL;
+--- vanilla/zathura/page-widget.c
++++ zathura-2026.12.22/zathura/page-widget.c
+@@ -1,4 +1,5 @@
+ /* SPDX-License-Identifier: Zlib */
++#include "zdwm.h"
+
+ #include "page-widget.h"
+
+@@ -647,6 +648,7 @@
+       cairo_set_operator(cairo, CAIRO_OPERATOR_SOURCE);
+       cairo_paint(cairo);
+       cairo_restore(cairo);
++      zdwm_draw(zathura, page, priv->page, cairo, rotation);
+       /* All but the last jobs requested here are aborted during zooming.
+        * Processing and aborting smaller jobs first improves responsiveness. */
+       const gint64 penalty = (gint64)pwidth * (gint64)pheight;
+@@ -656,6 +658,7 @@
+       return;
+     }
+
++    zdwm_draw(zathura, page, priv->page, cairo, rotation);
+     /* draw links */
+     set_font_from_property(cairo, zathura, CAIRO_FONT_WEIGHT_BOLD);
+
+--- vanilla/zathura/page.c
++++ zathura-2026.12.22/zathura/page.c
+@@ -1,4 +1,5 @@
+ /* SPDX-License-Identifier: Zlib */
++#include "zdwm.h"
+
+ #include "page.h"
+
+@@ -15,6 +16,7 @@
+
+ struct zathura_page_s {
+   zathura_document_t* document;       /**< Parent document */
++  zathura_document_t* filtered; /* zdwm: only when suppressing existing PDF marks */
+   void* data;                         /**< Custom data */
+   char* label;                        /**< Page label */
+   double height;                      /**< Page height */
+@@ -123,6 +125,7 @@
+   }
+
+   zathura_text_layout_free(page->text_layout);
++  g_clear_pointer(&page->filtered, zathura_document_free);
+   g_free(page->label);
+   g_free(page);
+
+@@ -394,6 +397,13 @@
+   return layout;
+ }
+
++void zdwm_filter_page(zathura_page_t* page, zathura_document_t* filtered) {
++  zathura_document_lock(page->document);
++  g_clear_pointer(&page->filtered, zathura_document_free);
++  page->filtered = filtered;
++  zathura_document_unlock(page->document);
++}
++
+ zathura_error_t zathura_page_render(zathura_page_t* page, cairo_t* cairo, bool printing) {
+   if (page == NULL || page->document == NULL || cairo == NULL) {
+     return ZATHURA_ERROR_INVALID_ARGUMENTS;
+@@ -409,7 +419,11 @@
+
+   /* Loading takes the same lock, so serialize backend rendering only after it has completed. */
+   zathura_document_lock(page->document);
+-  error = functions->page_render_cairo(page, page->data, cairo, printing);
++  if (page->filtered && !printing) {
++    error = zathura_page_render(zathura_document_get_page(page->filtered, 0), cairo, false);
++  } else {
++    error = functions->page_render_cairo(page, page->data, cairo, printing);
++  }
+   zathura_document_unlock(page->document);
+   return error;
+ }
+--- vanilla/zathura/shortcuts.c
++++ zathura-2026.12.22/zathura/shortcuts.c
+@@ -1733,7 +1733,9 @@
+   }
+
+   if (zathura_has_document(zathura) == true) {
+-    document_close(zathura, false);
++    if (!document_close(zathura, false)) {
++      return;
++    }
+   }
+   document_open_idle(zathura, path, NULL, ZATHURA_PAGE_NUMBER_UNSPECIFIED, NULL, NULL, NULL, NULL);
+ }
+--- vanilla/zathura/utils.c
++++ zathura-2026.12.22/zathura/utils.c
+@@ -281,7 +281,7 @@
+   GString* string = g_string_new(NULL);
+
+   /* zathura version */
+-  g_string_append(string, "zathura " ZATHURA_VERSION);
++  g_string_append(string, "zathura " ZATHURA_VERSION " (zdwm native)");
+   g_string_append_printf(string, "\ngirara " GIRARA_VERSION " (runtime: %s)", girara_version());
+
+   const char* format = (markup == true) ? "\n<i>(plugin)</i> %s (%s) <i>(%s)</i>" : "\n(plugin) %s (%s) (%s)";
+--- vanilla/zathura/zathura.c
++++ zathura-2026.12.22/zathura/zathura.c
+@@ -1,4 +1,5 @@
+ /* SPDX-License-Identifier: Zlib */
++#include "zdwm.h"
+
+ #include "zathura.h"
+
+@@ -294,6 +295,7 @@
+
+   /* page view */
+   zathura->ui.view = gtk_scrolled_window_new();
++  zdwm_init(zathura);
+   girara_set_view(zathura->ui.session, zathura->ui.view);
+
+   /* load scrollbar settings */
+@@ -1011,6 +1013,7 @@
+   const unsigned int page            = zathura_document_widget_get_current_page_number(widget);
+
+   // Commit the prepared view.
++  zdwm_detach();
+   document_view_t previous = {zathura->document, zathura->ui.document_widget};
+   if (replacing) {
+     /* store file information */
+@@ -1065,6 +1068,7 @@
+   zathura_document_widget_update_visible_pages(widget);
+
+ #ifndef WITH_SANDBOX
++  zdwm_open(zathura);
+   // Emit DocumentOpen signal
+   zathura_dbus_document_open(zathura, zathura_document_get_path(document));
+ #endif
+@@ -1188,6 +1192,9 @@
+   }
+
+   const bool replacing = zathura_has_document(zathura);
++  if (replacing && !zdwm_reload()) {
++    return false;
++  }
+   g_return_val_if_fail(!replacing || file_info_p != NULL, false);
+   document_replacement_cancel(zathura);
+
+@@ -1658,6 +1665,10 @@
+ }
+
+ bool document_close(zathura_t* zathura, bool keep_monitor) {
++  if (!zdwm_may_close()) {
++    return false;
++  }
++  zdwm_detach();
+   g_return_val_if_fail(zathura != NULL, false);
+   document_replacement_cancel(zathura);
+   if (!zathura_has_document(zathura)) {
+@@ -1849,6 +1860,9 @@
+
+ #ifdef G_OS_UNIX
+ static gboolean zathura_signal_sigterm(gpointer UNUSED(data)) {
++  if (!zdwm_may_close()) {
++    return G_SOURCE_CONTINUE;
++  }
+   GApplication* app = g_application_get_default();
+   if (app != NULL) {
+     g_application_quit(app);

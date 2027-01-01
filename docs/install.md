@@ -30,7 +30,7 @@ The default includes the Control Center. Respond to the dependency prompt or use
 The exact checks live in [dependencies.py](../zdwm/dependencies.py) and [install.py](../zdwm/install.py).
 
 - Build tools include a C toolchain, make, pkg-config, the X11, Xft, Xinerama, XI, Xrender, Xext, Fontconfig, FreeType and Pango development headers. Install `base-devel` for a basic toolchain.
-- [PDF reading and editing](pdf-reader.md#install-or-upgrade-on-void) uses Zathura with one PDF plugin, GTK 3, Poppler GLib, PyGObject, Pycairo and pikepdf. The installer connects the viewer, its configuration and PDF MIME associations.
+- [PDF reading and editing](pdf-reader.md#install-or-upgrade-on-void) uses a [pinned private Zathura build](../patches/zathura/README.md) with GTK 4, Girara, one PDF plugin, embedded Python 3.12+, Poppler GLib, PyGObject, Pycairo and pikepdf. The installer checks build dependencies, verifies the source archive and installs the native reader alongside the distribution version.
 - The shared backend needs `python3-tomli-w`. The editor uses Void's split `python3-pyside6-widgets` package.
 - The standard session expects Xorg, D-Bus, elogind, Rofi, Kitty, Yazi, feh, xprop, setxkbmap, xsetroot, xset, flock, xss-lock and i3lock or i3lock-color. Enable the services required by your existing Void setup. zdwm leaves runit service links alone.
 - Picom, Dunst, xsettingsd, qt5ct, qt6ct, Papirus, CopyQ, Flameshot, NetworkManager, BlueZ, PipeWire, WirePlumber, brightnessctl and playerctl add integrations. Individual tools may also use GObject bindings, pavucontrol, numlockx, redshift or a power profile provider.
