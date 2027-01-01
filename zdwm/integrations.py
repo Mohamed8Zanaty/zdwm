@@ -8,7 +8,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import model, picker_config
+from . import model, pdf_config, picker_config
 from .model import require
 from .render import palette
 
@@ -212,11 +212,15 @@ def plan(c, files):
     desktop = {"zdwm-files": "zdwm-files.desktop", "dolphin": "org.kde.dolphin.desktop"}.get(
         c["files"]
     )
-    if desktop:
+    result.add("Zathura", cfg / "zathura/zathurarc", pdf_config.configure)
+    reader = {"Zathura": pdf_config.ENTRY, "Unmanaged": None}.get(c["pdf_reader"], c["pdf_reader"])
+    if desktop or reader:
         result.add(
-            "Directory handler",
+            "Default applications",
             cfg / "mimeapps.list",
-            lambda text: directory_default(text, desktop),
+            lambda text: pdf_config.associations(
+                directory_default(text, desktop) if desktop else text, reader
+            ),
         )
     result.reopen.append("Yazi for changes to layout and key bindings")
     result.add("Bash", model.HOME / ".bashrc", bash_config)

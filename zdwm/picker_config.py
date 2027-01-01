@@ -111,6 +111,9 @@ def configure(plan, enabled):
     if enabled or path.is_file():
         plan.add("FileChooser", path, lambda text: portal_config(text, enabled, inherited))
     for user in firefox_profiles():
+        if user.with_name("lock").is_symlink():
+            plan.reopen.append("Apply settings after closing Firefox for picker preferences")
+            continue
         prefs = user.with_name("prefs.js")
         values = re.findall(
             r'user_pref\("' + re.escape(PREF) + r'",\s*([012])\)',

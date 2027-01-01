@@ -30,6 +30,7 @@ RECEIPT = STATE / "session-entry"
 CLI = HOME / ".local/bin/zdwm"
 GUI = DATA.parent / "applications/zdwm-control-center.desktop"
 LINKS = {
+    CLI.with_name("zdwm-pdf-annotate"): CURRENT / "bin/zdwm-pdf-annotate",
     CLI: CURRENT / "bin/zdwm",
     CLI.with_name("zdwm-files"): CURRENT / "bin/zdwm-files",
     GUI.with_name("zdwm-files.desktop"): CURRENT / "assets/zdwm-files.desktop",
@@ -59,9 +60,17 @@ HEADER = {
 def dependencies(mode, gui):
     # Import command maps without requiring a TOML writer on fresh machines.
     from .dependencies import OPTIONAL, REQUIRED
+    from .pdf_config import backend_packages
 
     missing = {p for h, p in HEADER.items() if not (Path("/usr/include") / h).exists()}
     missing.update(pkg for cmd, pkg in REQUIRED.items() if not shutil.which(cmd))
+    missing.update(backend_packages())
+    for module, package in (("cairo", "python3-cairo"), ("pikepdf", "python3-pikepdf")):
+        if not importlib.util.find_spec(module):
+            missing.add(package)
+    for typelib, package in (("Gtk-3.0", "gtk+3"), ("Poppler-0.18", "poppler-glib")):
+        if not Path(f"/usr/lib/girepository-1.0/{typelib}.typelib").is_file():
+            missing.add(package)
     if not Path("/usr/include/stdlib.h").is_file():
         missing.add("base-devel")
     if not importlib.util.find_spec("libarchive"):
@@ -178,7 +187,7 @@ def build(folder, gui):
                 ".portal",
                 ".css",
                 ".rasi",
-            } and f.name not in ("Makefile", "LICENSE", "zdwm", "zdwm-files"):
+            } and f.name not in ("Makefile", "LICENSE", "zdwm", "zdwm-files", "zdwm-pdf-annotate"):
                 continue
             if (
                 directory == "config"
@@ -392,6 +401,7 @@ def main():
     safe_links()
     missing, extras = dependencies(mode, gui)
     print("Missing required packages", *sorted(missing or {"none"}))
+    print("PDF reader · Zathura with one PDF backend and on-demand GTK annotations")
     print("Optional integrations", *sorted(extras or {"complete"}))
     want = missing | (extras if args.full else set())
     if args.dry_run:
@@ -413,6 +423,7 @@ def main():
             sp.run(["sudo", "xbps-install", *available], check=True)
         missing, _ = dependencies(mode, gui)
     require(not missing, "Install required packages via ./install.sh --packages")
+    sp.run([sys.executable, "-B", "-c", "import zdwm.pdf_document"], cwd=ROOT, check=True)
     from .store import lock
 
     with lock("installer"):

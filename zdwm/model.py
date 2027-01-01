@@ -122,6 +122,22 @@ PAGES = {
     "Applications": {
         "Preferred applications": {k: v for k, v in APPS.items() if k not in ("files", "terminal")}
     },
+    "PDF Reader": {
+        "Reading": dict(
+            pdf_reader="Zathura",
+            pdf_layout=["Continuous", "Single page", "Facing pages"],
+            pdf_dark=False,
+            pdf_zoom=["Fit width", "Fit page"],
+            pdf_scroll=(45, 5, 200),
+            pdf_remember=True,
+        ),
+        "Annotations": dict(
+            pen_color="",
+            highlight_color="",
+            pen_width=(3, 1, 32),
+            pdf_toolbar=True,
+        ),
+    },
     "File Picker": {
         "Desktop portal": dict(picker_enabled=True),
         "Floating window": dict(
@@ -214,7 +230,7 @@ COLORS = {k for k in FIELDS if k.endswith("_color")} | {
     "terminal_bg",
     "terminal_fg",
 }
-LOCAL = {"startup", "custom", "extract_to", *APPS}
+LOCAL = {"pdf_reader", "startup", "custom", "extract_to", *APPS}
 
 
 def defaults():
@@ -269,6 +285,10 @@ def validate(raw):
                 valid = not v or re.fullmatch("#[a-fA-F0-9]{6}", v)
             elif k in APPS:
                 command(v)
+            elif k == "pdf_reader":
+                valid = v in ("Zathura", "Unmanaged") or re.fullmatch(
+                    r"[A-Za-z0-9_.+-]{1,180}\.desktop", v
+                )
             elif k == "extract_to":
                 valid = not v or (v.isprintable() and Path(v).is_absolute() and len(v) < 4096)
             elif k == "terminal_font" and not v:

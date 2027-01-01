@@ -216,6 +216,7 @@ def apply(cfg, expected=None, *, repair=False, live=True):
             *CONTROLS,
             "terminal_font",
             "copy_on_select",
+            *(k for group in PAGES["PDF Reader"].values() for k in group),
             *(k for group in PAGES["File Picker"].values() for k in group),
             *(k for group in PAGES["File Manager"].values() for k in group if k != "files"),
         ):
@@ -275,6 +276,11 @@ def apply(cfg, expected=None, *, repair=False, live=True):
             if live:
                 contact("reload " + rev)
                 integrations.reload_kitty()
+                old_reader = previous / "zathurarc" if previous else None
+                integrations.pdf_config.reload_readers(
+                    outputs["zathurarc"],
+                    old_reader.read_text() if old_reader and old_reader.is_file() else "",
+                )
         except BaseException:
             for path in reversed(written):
                 original, content, mode = plan.files[path]

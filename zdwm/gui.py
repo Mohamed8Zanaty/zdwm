@@ -117,6 +117,14 @@ def pretty(k):
         "lock_minutes": "Auto-lock (minutes)",
         "follow_mouse": "Focus follows mouse",
         "icons": "Icon theme",
+        "pdf_reader": "Default PDF reader",
+        "pdf_layout": "Reading mode",
+        "pdf_zoom": "Default zoom",
+        "pdf_dark": "Dark pages on open",
+        "pdf_scroll": "Scroll step (px)",
+        "pdf_remember": "Remember position",
+        "pdf_toolbar": "Show toolbar",
+        "pen_width": "Pen thickness (pt)",
         "files": "Default file manager",
         "picker_enabled": "Enable Yazi file picker",
         "picker_width": "Floating width (%)",
@@ -494,6 +502,17 @@ class Center(QWidget, Panels):
             self.overview()
         if page == "Appearance":
             self.appearance()
+        if page == "PDF Reader":
+            add(
+                self.body,
+                label(
+                    "F8  Edit or return     Ctrl+R  Dark pages     Tab  Index     F11  Fullscreen\n"
+                    "H  Highlight     P  Pen     E  Erase     T  Note     U  Underline     S  Strike\n"
+                    "C  Color     [ ]  Width     Tab  Toolbar     Esc  Cancel or exit\n"
+                    "Ctrl+Z / Ctrl+Shift+Z  Undo / Redo     Ctrl+S / Ctrl+Shift+S  Save / Save As",
+                    wrap=True,
+                ),
+            )
         if page == "File Picker":
             self.picker_actions()
         if page in ("File Manager", "Terminal"):
@@ -664,7 +683,21 @@ class Center(QWidget, Panels):
         if reason or key in HELP:
             add(detail, label(reason or HELP[key], "muted", True))
         row.layout().addWidget(detail, 1)
-        if key == "files":
+        if key == "pdf_reader":
+            from gi.repository import Gio
+
+            from .pdf_config import ENTRY
+
+            values = {"Zathura": "Zathura"}
+            for app in Gio.AppInfo.get_all_for_type("application/pdf"):
+                if app.get_id() and app.get_id() != ENTRY and app.get_name() not in values:
+                    values[app.get_name()] = app.get_id()
+            values["Leave system default"] = "Unmanaged"
+            if value not in values.values():
+                values[value] = value
+            widget = combo(list(values), next(k for k, v in values.items() if v == value))
+            widget.currentTextChanged.connect(lambda v: self.set(key, values[v]))
+        elif key == "files":
             values = {"Yazi": "zdwm-files"}
             if shutil.which("dolphin"):
                 values["Dolphin"] = "dolphin"

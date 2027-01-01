@@ -1,4 +1,5 @@
 REQUIRED = {
+    "zathura": "zathura",
     "pgrep": "procps-ng",
     "fc-list": "fontconfig",
     "fc-match": "fontconfig",

@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.2.0] - 2027-01-01
+
+- Integrate Zathura with the four desktop palettes, XDG defaults and Yazi.
+- Add a PDF Reader page in the Control Center and an F8 editor for embedded annotations.
+- Validate saves and retain private recovery copies before overwriting a PDF.
+- Test annotation placement, document preservation and the multi-window X11 workflow.
+
 ## [2.1.0] - 2026-12-30
 
 - Integrate Kitty and Yazi with the desktop.

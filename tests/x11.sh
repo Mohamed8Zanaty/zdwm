@@ -4,6 +4,7 @@ set -eu
 cd -- "$(dirname -- "$0")/.."
 umask 077
 tmp=$(mktemp -d)
+reader_entry="${XDG_DATA_HOME:-$HOME/.local/share}/applications/org.pwmt.zathura.desktop"
 export HOME="$tmp/demo home" XDG_RUNTIME_DIR="$tmp/run" XAUTHORITY="$tmp/auth"
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
 unset DISPLAY DBUS_SESSION_BUS_ADDRESS XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME XDG_CONFIG_DIRS XDG_DATA_DIRS WAYLAND_DISPLAY GTK_THEME QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM ZDWM_SOCKET ZDWM_GEN FONTCONFIG_FILE
@@ -35,6 +36,12 @@ for size in 1366x768 1920x1080 2700x900; do
     [[ "$number" =~ ^[0-9]+$ ]] && kill -0 "$xpid" || exit 1
     export DISPLAY=":$number"
     xauth add "$DISPLAY" . "$cookie"
+    if [ "$size" = 1366x768 ] && [ "${ZDWM_PICKER_ONLY:-0}" != 1 ]; then
+        if [ -f "$reader_entry" ]; then
+            cp "$reader_entry" "$XDG_DATA_HOME/applications/"
+        fi
+        ZDWM_PDF_TEST_HOME="$HOME" XDG_CURRENT_DESKTOP=dwm GSK_RENDERER=cairo dbus-run-session -- python3 tests/pdf_x11.py
+    fi
     picker_args=()
     if [ "$size" = 2700x900 ]; then
         xrandr --setmonitor First 1600/400x900/225+0+0 screen

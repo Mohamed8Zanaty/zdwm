@@ -6,7 +6,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from . import file_config
+from . import file_config, pdf_config
 from .bindings import entries, parse
 from .model import GEN, LAYOUTS, MODULES, ROOT, command, require
 from .typography import ROLES, description, resolve
@@ -396,6 +396,7 @@ def render(c, revision):
             "wm": wm(c, p, revision),
             "launcher.rasi": rasi,
             "kitty.conf": terminal(c, p),
+            "zathurarc": pdf_config.render(c, p, palette(dict(c, mode="Dark"))),
             "bashrc": bashrc(c, p),
             "dunstrc": notifications(c, p, fonts),
             "picom.conf": compositor(c, p),

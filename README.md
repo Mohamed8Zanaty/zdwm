@@ -8,9 +8,11 @@
 
 A keyboard-driven X11 desktop for Void Linux. Keep dwm's tiling workflow and adjust the bar, gaps, shortcuts and colors in **zdwm Control Center**. The desktop keeps running when you close the editor.
 
-## Release v2.1.0
+## Release v2.2.0
 
-Kitty and Yazi integration, selective archive extraction, floating XDG FileChooser picker for supported applications, and Open With integration. See [file picker documentation](docs/picker.md) and [changelog](CHANGELOG.md).
+Open a PDF in Zathura and press **F8** to highlight text, draw, underline, strike through or add notes. Save standard PDF annotations, then return to the same reader. Set the defaults in **Control Center → PDF Reader**. See [PDF reading and editing](docs/pdf-reader.md), [file picker](docs/picker.md) and [changelog](CHANGELOG.md).
+
+![Editing a generated PDF with the Emerald Midnight palette](docs/screenshots/pdf-annotations.png)
 
 ## Install
 

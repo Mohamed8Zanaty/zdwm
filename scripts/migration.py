@@ -32,6 +32,7 @@ def paths():
         model.CONFIG / "live/files.conf",
         cfg / "kitty/kitty.conf",
         cfg / "mimeapps.list",
+        cfg / "zathura/zathurarc",
         cfg / "VSCodium/User/settings.json",
         cfg / "starship.toml",
         cfg / "kdeglobals",
@@ -63,7 +64,12 @@ def capture(folder):
 
 def finish(folder, mode):
     index = json.loads((folder / "index.json").read_text())
-    model.require(set(index) == set(map(str, paths())), "Run with the original user and XDG paths")
+    expected = set(map(str, paths()))
+    legacy = expected - {
+        str(model.CONFIG.parent / "zathura/zathurarc"),
+        str(model.HOME / ".local/bin/zdwm-pdf-annotate"),
+    }
+    model.require(set(index) in (expected, legacy), "Run with the original user and XDG paths")
     if mode == "seal":
         for filename, record in index.items():
             model.require("after" not in record, "Already sealed")
