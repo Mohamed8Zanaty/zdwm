@@ -336,9 +336,28 @@ def confirm(action, recovery=False):
     focus(dialog)
     if action == "Escape":
         key("Escape")
-    else:
-        count = {"Save": 2, "Restore": 2, "Discard": 1, "Cancel": 0}[action]
+    elif recovery:
+        count = {"Restore": 2, "Discard": 1, "Later": 0}[action]
         key(*(["shift+Tab"] * count + ["Return"]))
+    else:
+        palette = PALETTES["emerald-midnight"]
+        fills = dict(Save=palette["ansi"][2], Discard=palette["error"], Cancel=palette["secondary"])
+        geometry = x("getwindowgeometry", "--shell", dialog)
+        for label in fills:
+            if label != "Save":
+                key("Tab")
+            shot = frame(dialog, "focus-" + label.lower())
+            assert x("getwindowgeometry", "--shell", dialog) == geometry
+            # The window manager's frame can use the same green as Save.
+            inside = shot.new_subpixbuf(8, 8, shot.get_width() - 16, shot.get_height() - 16)
+            pixels = inside.copy().get_pixels()
+            active = [
+                name for name, fill in fills.items() if pixels.count(bytes.fromhex(fill[1:])) > 500
+            ]
+            assert active == [label], (label, active)
+            if label == action:
+                break
+        key("Return")
     wait(lambda: not window(title))
 
 

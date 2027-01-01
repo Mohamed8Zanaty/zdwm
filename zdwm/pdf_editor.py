@@ -128,6 +128,7 @@ class Session(BrushControls):
     def theme(self):
         c = model.load()
         p = render.palette(c)
+        light = sum(render.rgb(p["surface"])) > sum(render.rgb(p["text"]))
         self.css.load_from_string(f"""
         .mark-panel, #mark-dialog, #mark-toast {{
           background: {p["surface"]}; color: {p["text"]}; border: 1px solid {p["border"]};
@@ -154,6 +155,23 @@ class Session(BrushControls):
         #mark-toast {{ padding: 7px 14px; color: {p["secondary"]}; }}
         #mark-dialog {{padding: 18px;}}
         #mark-dialog .title {{font-weight: bold;}}
+        #mark-dialog.save-confirm button {{
+          background: {p["text"] if light else p["elevated"]};
+          color: {p["surface"] if light else p["text"]};
+          border: 1px solid {p["muted"] if light else p["border"]};
+          min-width: 60px; padding: 5px 10px; transition: none;
+          outline: 2px solid transparent; outline-offset: 2px;
+        }}
+        #mark-dialog.save-confirm button label {{color: inherit;}}
+        #mark-dialog.save-confirm button:hover:not(:focus) {{
+          background: {p["shadow"] if light else p["hover"]}; border-color: {p["muted"]};
+        }}
+        #mark-dialog.save-confirm button:focus {{
+          color: {p["background"]}; border-color: transparent; outline-color: {p["text"]};
+        }}
+        #mark-dialog.save-confirm button.save:focus {{background: {p["ansi"][2]};}}
+        #mark-dialog.save-confirm button.discard:focus {{background: {p["error"]};}}
+        #mark-dialog.save-confirm button.cancel:focus {{background: {p["secondary"]};}}
         """)
 
     def notify(self, text):
@@ -169,11 +187,13 @@ class Session(BrushControls):
 
         self.timeout = GLib.timeout_add(2800, hide)
 
-    def ask(self, title, message, choices):
+    def ask(self, title, message, choices, *, save_prompt=False):
         loop = GLib.MainLoop()
         result = None
         dialog = Gtk.Window(title=title, transient_for=self.window, modal=True, resizable=False)
         body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, name="mark-dialog")
+        if save_prompt:
+            body.add_css_class("save-confirm")
         dialog.set_child(body)
         heading = Gtk.Label(label=title, xalign=0, wrap=True, max_width_chars=48)
         heading.add_css_class("title")
@@ -196,10 +216,12 @@ class Session(BrushControls):
         for i, value in enumerate(choices):
             b = button(value, value, lambda v=value: finish(v))
             b.set_focusable(True)
-            if not i:
+            if save_prompt:
+                b.add_css_class(value.lower())
+            elif not i:
                 b.add_css_class("active")
             row.append(b)
-        dialog.set_focus(b)
+        dialog.set_focus(row.get_first_child() if save_prompt else row.get_last_child())
         self.modal = True
         try:
             dialog.present()
@@ -743,6 +765,7 @@ class Session(BrushControls):
             f"Save changes to {self.doc.path.name}?",
             "Your annotations have not been saved.",
             ("Save", "Discard", "Cancel"),
+            save_prompt=True,
         )
         if answer == "Discard":
             self.stop_writes()
