@@ -121,3 +121,10 @@ The installer keeps preferences in `~/.config/zdwm/config.toml` and builds under
 Read the [architecture](docs/architecture.md), [audit](docs/audit.md), [changelog](CHANGELOG.md) and [contributing guide](CONTRIBUTING.md). See [security reporting](SECURITY.md) for sensitive issues.
 
 Built on [dwm](https://dwm.suckless.org/) by the suckless community. Rofi supplies the menus, with [dmenu](https://tools.suckless.org/dmenu/) as a launcher fallback. Both are external programs. Original zdwm contributions use the [MIT license](LICENSE). The [upstream dwm notices](dwm/LICENSE) are preserved.
+
+
+## Xournal++
+
+The installer installs native Xournal++ and attempts a private single-color toolbar build. Run `zdwm-xournal` to launch it. Existing private builds are retained. Build dependencies may require interactive approval. The launcher falls back to native Xournal++ if the private build is unavailable.
+
+The application launcher uses the private Xournal++ build when available. Existing custom desktop entries are retained.

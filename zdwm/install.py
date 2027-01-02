@@ -30,6 +30,7 @@ RECEIPT = STATE / "session-entry"
 CLI = HOME / ".local/bin/zdwm"
 GUI = DATA.parent / "applications/zdwm-control-center.desktop"
 LINKS = {
+    CLI.with_name("zdwm-xournal"): CURRENT / "scripts/zdwm-xournal.sh",
     # Retire the v2.2 launcher on upgrade and restore it only on rollback.
     CLI.with_name("zdwm-pdf-annotate"): CURRENT / "bin/zdwm-pdf-annotate",
     CLI.with_name("zdwm-zathura"): CURRENT / "bin/zdwm-zathura",
@@ -445,6 +446,8 @@ def main():
             publish(LAST.readlink())
         else:
             load()
+            from . import xournal_config
+            xournal_config.install()
             RELEASES.mkdir(mode=0o700, parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(dir=RELEASES) as tmp:
                 stage = Path(tmp) / "build"

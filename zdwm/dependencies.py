@@ -1,4 +1,5 @@
 REQUIRED = {
+    "/usr/bin/xournalpp": "xournalpp",
     "zathura": "zathura",
     "pgrep": "procps-ng",
     "fc-list": "fontconfig",
