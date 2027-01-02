@@ -26,7 +26,7 @@ REQUIRED = {
     "fzf": "fzf",
     "zoxide": "zoxide",
     "resvg": "resvg",
-    "pdftoppm": "poppler",
+    "pdftoppm": "poppler-utils",
     "ffmpeg": "ffmpeg6",
     "file": "file",
     "jq": "jq",

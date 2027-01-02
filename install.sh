@@ -1,5 +1,5 @@
 #!/bin/sh
-# zdwm v2.4.1 installer
+# zdwm v3.0.0 installer
 set -eu
 cd -- "$(dirname -- "$0")"
 if ! command -v python3 >/dev/null; then
@@ -15,4 +15,12 @@ if ! command -v python3 >/dev/null; then
         exit 1
     fi
 fi
+# rustup may be installed before the login shell adds its bin directory.
+if [ -z "${CARGO:-}" ] && ! command -v cargo >/dev/null; then
+    if [ -x "${CARGO_HOME:-$HOME/.cargo}/bin/cargo" ]; then
+        export CARGO="${CARGO_HOME:-$HOME/.cargo}/bin/cargo"
+    fi
+fi
+# Also find the existing per-user yt-dlp and QuickJS launchers outside a login shell.
+export PATH="$HOME/.local/bin:$PATH"
 exec python3 -B -m zdwm.install "$@"

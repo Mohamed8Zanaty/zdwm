@@ -129,6 +129,7 @@ class Session:
         self.log = None
         self.audio_check = None
         self.prior_scheme = None
+        self.native_bar = False
 
     def start(self, name, *args, optional=False, owned=True):
         if optional and not shutil.which(str(args[0])):
@@ -272,6 +273,18 @@ class Session:
         if shutil.which("pactl") and not audio_probe("pactl", "info"):
             self.start("pulse", "pipewire-pulse", optional=True)
 
+    def start_bar(self, native=True):
+        binary = ROOT / "bin/zdwmd"
+        if native and os.access(binary, os.X_OK):
+            try:
+                self.start("bar", binary)
+                self.native_bar = True
+                return
+            except OSError as exc:
+                print(exc, file=self.log, flush=True)
+        self.native_bar = False
+        self.start("bar", ROOT / "scripts/emerald-bar.py", "--status")
+
     def startup(self):
         c = self.c
         if self.preview:
@@ -311,7 +324,7 @@ class Session:
                         stderr=self.log,
                     )
         self.start("lock", ROOT / "scripts/lid-lock.sh")
-        self.start("bar", "emerald-bar.py", "--status")
+        self.start_bar()
         self.delayed = sorted(
             (time.monotonic() + r["delay"], command(r["command"]))
             for r in c["startup"]
@@ -343,6 +356,8 @@ class Session:
                     if name != "wm" and child.poll() is not None:
                         print(name, "exited", child.returncode, file=self.log, flush=True)
                         del self.children[name]
+                        if name == "bar" and self.native_bar and child.returncode != 0:
+                            self.start_bar(native=False)
                 while self.delayed and self.delayed[0][0] <= time.monotonic():
                     _, args = self.delayed.pop(0)
                     try:

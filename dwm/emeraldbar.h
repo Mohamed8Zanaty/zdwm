@@ -44,6 +44,62 @@ emdraw(Monitor *m, int from)
     return m->ww-x;
 }
 
+#include <sys/socket.h>
+#include <sys/un.h>
+
+/* Match zdwmd's per-session datagram address. Never wait for the daemon in dwm. */
+static int
+emsend(const char *command)
+{
+    const char *session = getenv("ZDWM_SOCKET"), *display = getenv("DISPLAY");
+    const char *dir = getenv("XDG_RUNTIME_DIR"), *slash;
+    struct sockaddr_un addr = {.sun_family = AF_UNIX};
+    int fd, size, error;
+    ssize_t sent;
+    if (!display || !*display || strchr(display, '/')) return 0;
+    if (session && (slash = strrchr(session, '/')))
+        size = snprintf(addr.sun_path, sizeof addr.sun_path, "%.*s/zdwmd-%s",
+                        (int)(slash-session), session, display);
+    else if (dir && *dir)
+        size = snprintf(addr.sun_path, sizeof addr.sun_path, "%s/zdwmd-%s", dir, display);
+    else return 0;
+    if (size < 0 || (size_t)size >= sizeof addr.sun_path) return 0;
+    fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+    if (fd < 0) return 0;
+    sent = sendto(fd, command, strlen(command), 0, (struct sockaddr *)&addr, sizeof addr);
+    error = errno;
+    close(fd);
+    if (sent >= 0) return 1;
+    if (error == EAGAIN) {
+        const char *retry[] = {"zdwmd", "send", command, NULL};
+        Arg a = {.v=retry};
+        spawn(&a);
+        return 1;
+    }
+    return 0;
+}
+
+static void
+media(const Arg *arg)
+{
+    const char *const *args = arg->v;
+    if (!emsend(args[1])) spawn(arg);
+}
+
+static const char *
+emaction(const char *key, unsigned button)
+{
+    if (!strcmp(key, "volume"))
+        return button == 3 ? "mute" : button == 4 ? "vol-up" : button == 5 ? "vol-down" : NULL;
+    if (!strcmp(key, "light"))
+        return button == 4 ? "bright-up" : button == 5 ? "bright-down" : NULL;
+    if (!strcmp(key, "music"))
+        return button == 3 ? "music-toggle" : button == 4 ? "music-previous" : button == 5 ? "music-next" : NULL;
+    if (!strcmp(key, "bell") && button == 3) return "quiet";
+    if (!strcmp(key, "keys") && button == 1) return "keyboard";
+    return NULL;
+}
+
 static void
 emclick(int pos, unsigned int button)
 {
@@ -53,6 +109,8 @@ emclick(int pos, unsigned int button)
     key[0]=(char)('0'+button);
     for (i=0; i<13; i++) {
         if (pos>=emleft[i] && pos<emright[i]) {
+            const char *action = emaction(emid[i], button);
+            if (action && emsend(action)) return;
             const char *cmd[] = {"emerald-bar.py",emid[i],key,NULL};
             Arg a = {.v=cmd};
             spawn(&a);

@@ -1,3 +1,3 @@
 """Desktop integration for the zdwm X11 session."""
 
-VERSION = "2.4.1"
+VERSION = "3.0.0"

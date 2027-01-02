@@ -128,12 +128,12 @@ def header():
 
     print("/* Generated from zdwm/bindings.py. Never edit this file. */")
     print("static const Key defaults[] = {")
-    for _, row in ACTIONS.values():
+    for group, row in ACTIONS.values():
         chord, _, action, *arg = row
         mod, sym = parse(chord)
         if not arg:
             args = ", ".join(json.dumps(s) for s in action.split())
-            action = "spawn"
+            action = "media" if group == "Media" else "spawn"
             arg = [".v=(const char*[]){" + args + ", NULL}"]
         print(f"    {{{mod}, {sym}, {action}, {{{arg[0]}}}}},")
     print("};")

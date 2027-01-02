@@ -19,3 +19,6 @@ __pycache__/
 /wallpapers/Jade Circuit Z with Arabic Verse.png
 /docs/emerald/*.png
 /config/emerald-midnight/share/applications/org.kde.dolphin.desktop
+
+/zdwmd/target/
+/ZDWM-OPTIMIZATION.md

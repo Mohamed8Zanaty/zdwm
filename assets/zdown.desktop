@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=zdown
+Comment=Download YouTube videos and playlists
+Exec=zdown
+TryExec=zdown
+Icon=zdown
+Terminal=false
+StartupWMClass=zdown
+Categories=AudioVideo;Video;
+Keywords=YouTube;Shorts;Playlist;Download;

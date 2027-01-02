@@ -12,15 +12,23 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from zdwm import model  # noqa: E402
-from zdwm.install import CURRENT, LAST, LINKS  # noqa: E402
+from zdwm.install import CURRENT, LAST, LINKS, ZDOWN  # noqa: E402
 from zdwm.picker_config import firefox_profiles, portal_path  # noqa: E402
 from zdwm.store import digest, lock, switch, write  # noqa: E402
+
+
+def application_paths():
+    return [
+        model.CONFIG.parent / "mpv/mpv.conf",
+        model.DATA.parent / "applications/com.github.xournalpp.xournalpp.desktop",
+    ]
 
 
 def paths():
     cfg = model.CONFIG.parent
     return [
         *LINKS,
+        *application_paths(),
         portal_path(),
         *firefox_profiles(),
         CURRENT,
@@ -65,7 +73,9 @@ def capture(folder):
 def finish(folder, mode):
     index = json.loads((folder / "index.json").read_text())
     expected = set(map(str, paths()))
-    previous = expected - {
+    # Earlier migration snapshots predate zdown and the player integrations.
+    old = expected - set(map(str, [*ZDOWN, *application_paths()]))
+    previous = old - {
         str(model.HOME / ".local/bin/zdwm-zathura"),
         str(model.DATA.parent / "applications/zdwm-zathura.desktop"),
     }
@@ -73,7 +83,7 @@ def finish(folder, mode):
         str(model.CONFIG.parent / "zathura/zathurarc"),
         str(model.HOME / ".local/bin/zdwm-pdf-annotate"),
     }
-    model.require(set(index) in (expected, previous, legacy), "Run with the original user and XDG paths")
+    model.require(set(index) in (expected, old, previous, legacy), "Run with the original user and XDG paths")
     if mode == "seal":
         for filename, record in index.items():
             model.require("after" not in record, "Already sealed")

@@ -8,6 +8,8 @@ check:
 	ruff check zdwm scripts tests bin/zdwm bin/zdwm-files emerald-install.py
 	shellcheck bin/zdwm-zathura install.sh uninstall.sh scripts/*.sh tests/*.sh config/emerald-midnight/bin/*
 	desktop-file-validate assets/*.desktop
+	cargo test --manifest-path zdwmd/Cargo.toml --release --locked --quiet
+	cargo test --manifest-path zdown/Cargo.toml --release --locked --quiet
 test: check
 	tests/install.sh </dev/null
 x11:

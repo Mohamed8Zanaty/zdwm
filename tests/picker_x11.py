@@ -226,16 +226,30 @@ def exercise(folder):
             key("Return")
             assert "Selected 1" in proc.communicate(timeout=6)[0]
             call("zdwm", "picker", "enable")
+            public = call(
+                "gdbus",
+                "introspect",
+                "--session",
+                "--dest",
+                "org.freedesktop.portal.Desktop",
+                "--object-path",
+                "/org/freedesktop/portal/desktop",
+            )
+            # GTK provides the required portals. Capture interfaces depend on
+            # an additional backend, such as KDE, installed by the user.
+            data = os.getenv("XDG_DATA_DIRS", "/usr/local/share:/usr/share")
+            providers = [
+                path.read_text()
+                for base in [model.DATA.parent, *map(Path, data.split(":"))]
+                for path in (base / "xdg-desktop-portal/portals").glob("*.portal")
+            ]
             for name in ("Settings", "Print", "Notification", "Screenshot", "ScreenCast"):
-                assert "org.freedesktop.portal." + name in call(
-                    "gdbus",
-                    "introspect",
-                    "--session",
-                    "--dest",
-                    "org.freedesktop.portal.Desktop",
-                    "--object-path",
-                    "/org/freedesktop/portal/desktop",
-                ), name
+                if name in ("Screenshot", "ScreenCast") and not any(
+                    "org.freedesktop.impl.portal." + name in text for text in providers
+                ):
+                    print(f"{name} unavailable without a capture backend")
+                    continue
+                assert "org.freedesktop.portal." + name in public, name
             print(f"Portal passed {width}x{height} · requests, rollback, focus and geometry")
         finally:
             parent.terminate()

@@ -8,7 +8,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import model, mpv_config, pdf_config, picker_config
+from . import model, mpv_config, pdf_config, picker_config, xournal_config
 from .model import require
 from .render import palette
 
@@ -200,6 +200,7 @@ def plan(c, files):
     cfg, live = model.CONFIG.parent, model.CONFIG / "live"
     result = Plan()
     picker_config.configure(result, c["picker_enabled"])
+    xournal_config.desktop(result, model.HOME, model.DATA.parent)
     p = palette(c)
     result.add("Kitty", live / "kitty.conf", lambda _: files["kitty.conf"])
     result.add("Yazi", live / "files.conf", lambda _: files["files.conf"])

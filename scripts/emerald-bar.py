@@ -273,12 +273,44 @@ def emerald_music_block():
 def status():
     import signal
 
-    monitor = mixer.Monitor()
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    # Take the same per-screen selection as zdwmd before starting any monitors.
+    x = ct.CDLL("libX11.so.6")
+    display, xid = ct.c_void_p, ct.c_ulong
+    x.XOpenDisplay.restype = display
+    d = display(x.XOpenDisplay(None))
+    if not d:
+        return
     try:
-        publish(monitor)
+        x.XDefaultRootWindow.argtypes = (display,)
+        x.XDefaultRootWindow.restype = xid
+        x.XInternAtom.argtypes = (display, ct.c_char_p, ct.c_int)
+        x.XInternAtom.restype = xid
+        x.XGetSelectionOwner.argtypes = (display, xid)
+        x.XGetSelectionOwner.restype = xid
+        x.XCreateSimpleWindow.argtypes = (
+            display, xid, ct.c_int, ct.c_int, ct.c_uint, ct.c_uint, ct.c_uint, xid, xid
+        )
+        x.XCreateSimpleWindow.restype = xid
+        x.XSetSelectionOwner.argtypes = (display, xid, xid, xid)
+        root = x.XDefaultRootWindow(d)
+        selection = x.XInternAtom(d, f"_ZDWM_STATUS_BACKEND_{root}".encode(), 0)
+        owner = x.XCreateSimpleWindow(d, root, 0, 0, 1, 1, 0, 0, 0)
+        x.XGrabServer(d)
+        try:
+            if x.XGetSelectionOwner(d, selection):
+                return
+            x.XSetSelectionOwner(d, selection, owner, 0)
+        finally:
+            x.XUngrabServer(d)
+            x.XFlush(d)
+        monitor = mixer.Monitor()
+        try:
+            publish(monitor)
+        finally:
+            monitor.close()
     finally:
-        monitor.close()
+        x.XCloseDisplay(d)
 
 
 def publish(monitor):

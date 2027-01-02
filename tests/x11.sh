@@ -3,6 +3,10 @@
 set -eu
 cd -- "$(dirname -- "$0")/.."
 umask 077
+export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+user_opt="$HOME/.local/opt/xournalpp-solid"
+archive="${XDG_CACHE_HOME:-$HOME/.cache}/zdwm/zathura-2026.12.22.tar.xz"
+if [ -f "$archive" ]; then export ZDWM_ZATHURA_SOURCE="${ZDWM_ZATHURA_SOURCE:-$archive}"; fi
 user_tools="${XDG_DATA_HOME:-$HOME/.local/share}/zdwm"
 tmp=$(mktemp -d)
 export HOME="$tmp/demo home" XDG_RUNTIME_DIR="$tmp/run" XAUTHORITY="$tmp/auth"
@@ -10,6 +14,14 @@ mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
 unset DISPLAY DBUS_SESSION_BUS_ADDRESS XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME XDG_CONFIG_DIRS XDG_DATA_DIRS WAYLAND_DISPLAY GTK_THEME QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM ZDWM_SOCKET ZDWM_GEN FONTCONFIG_FILE
 export XDG_DATA_HOME="$HOME/.local/share"
 export XDG_CURRENT_DESKTOP=test XDG_SESSION_TYPE=x11 PATH="$HOME/.local/bin:$PATH"
+if [ -x "$user_opt/bin/xournalpp" ]; then
+    mkdir -p "$HOME/.local/opt"
+    ln -s "$user_opt" "$HOME/.local/opt/xournalpp-solid"
+fi
+if [ -f "$user_tools/mpv/thumbfast.lua" ]; then
+    mkdir -p "$XDG_DATA_HOME/zdwm/mpv"
+    cp "$user_tools/mpv/thumbfast.lua" "$XDG_DATA_HOME/zdwm/mpv/"
+fi
 if [ -d "$user_tools/tools/pdf-20261223" ]; then
     mkdir -p "$XDG_DATA_HOME/zdwm/tools"
     ln -s "$user_tools/tools/pdf-20261223" "$XDG_DATA_HOME/zdwm/tools/"

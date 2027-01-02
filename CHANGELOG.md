@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.0.0] - 2027-01-02
+
+- Move status updates, media controls and the on-screen display to zdwmd. Keep the Python fallback and prevent competing bar publishers.
+- Use event-driven session supervision, defer imports and retire the picker backend after idle periods when D-Bus activation is available.
+- Add zdown, a GTK 4 video and playlist downloader with selectable entries, resumable transfers, progress and MPV/Yazi actions. Assign Super+Shift+D when free.
+- Integrate MPV with uosc, thumbfast, MPRIS, picture-in-picture, subtitle fonts and desktop colors. Build the Xournal++ single-color toolbar variant alongside native Xournal++.
+- Check Rust, GTK and application build dependencies before installation. Verify both locked Rust builds and retain managed rollback.
+- Preserve the historical display manager ID and consolidate recognized duplicate X11 sessions. Back up replaced entries and check ownership before removal.
+
 ## [2.4.1] - 2027-01-02
 
 - Give Save initial focus when closing a PDF with unsaved annotations. Only the focused action has a colored fill and outline, even when the pointer hovers over a different button.

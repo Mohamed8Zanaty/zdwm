@@ -353,8 +353,30 @@ def test():
     key("super+y")
     assert active(20) == "#f6d7b8"
     assert "launcher" not in call("rofi", "-theme", GEN / "launcher.rasi", "-dump-theme")[:10]
+    # A portal or application may already have activated Dunst on the test bus.
+    # Give the configuration probe its own name owner and keep dunstctl on that bus.
+    with sp.Popen(
+        ["dbus-daemon", "--session", "--nofork", "--print-address=1"],
+        stdout=sp.PIPE, text=True,
+    ) as bus:
+        try:
+            address = bus.stdout.readline().strip()
+            assert address.startswith("unix:")
+            env = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=address)
+            p = sp.Popen(["dunst", "-config", GEN / "dunstrc"], stderr=sp.PIPE, text=True, env=env)
+            try:
+                wait(0.6)
+                assert p.poll() is None, p.stderr.read()
+                sp.run(["dunstctl", "reload", GEN / "dunstrc"], env=env, check=True, timeout=5)
+                sp.run(["dunstctl", "set-paused", "true"], env=env, check=True, timeout=5)
+                assert sp.check_output(["dunstctl", "is-paused"], env=env, timeout=5).strip() == b"true"
+            finally:
+                p.terminate()
+                log = p.communicate(timeout=4)[1]
+            assert "ERROR" not in log and "will have no effect" not in log, log
+        finally:
+            bus.terminate()
     for args in [
-        ["dunst", "-config", GEN / "dunstrc"],
         ["picom", "--no-vsync", "--config", GEN / "picom.conf"],
         ["xsettingsd", "-c", GEN / "xsettingsd.conf"],
     ]:
@@ -362,13 +384,7 @@ def test():
         wait(0.6)
         alive = p.poll() is None
         if alive:
-            try:
-                if args[0] == "dunst":
-                    call("dunstctl", "reload", GEN / "dunstrc")
-                    call("dunstctl", "set-paused", "true")
-                    assert call("dunstctl", "is-paused") == "true"
-            finally:
-                p.terminate()
+            p.terminate()
         log = p.communicate(timeout=4)[1]
         assert alive and "ERROR" not in log and "will have no effect" not in log, log
     log = call("kitty", "--config", GEN / "kitty.conf", "/bin/true")

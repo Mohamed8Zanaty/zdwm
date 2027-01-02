@@ -1,0 +1,15 @@
+[package]
+name = "zdown"
+version = "3.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+gtk = { package = "gtk4", version = "0.10", features = ["v4_10"] }
+serde_json = "1"
+libc = "0.2"
+
+[profile.release]
+opt-level = "s"
+strip = true
+codegen-units = 4

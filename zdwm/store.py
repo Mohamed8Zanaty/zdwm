@@ -307,10 +307,23 @@ def apply(cfg, expected=None, *, repair=False, live=True):
         return rev
 
 
+def zdown_shortcut(c):
+    from .bindings import MAX_CUSTOM, entries, parse
+
+    key = "Super+Shift+d"
+    if len(c["custom"]) < MAX_CUSTOM and not any(
+        name == "zdown" or parse(chord) == parse(key) for _, name, chord in entries(c)
+    ):
+        c["custom"].append({"key": key, "command": "zdown"})
+        return True
+    return False
+
+
 def initialize(source):
     """Migrate user-owned v1 selections once, without modifying the original files."""
     rev = revision()
     c = load()
+    zdown_shortcut(c)
     # Only migrate the previous built-in default once. Respect a later switch back.
     if rev and not (CONFIG / "live/kitty.conf").exists() and c["files"] == "dolphin":
         c["files"] = "zdwm-files"

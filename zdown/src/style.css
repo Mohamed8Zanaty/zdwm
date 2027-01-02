@@ -1,0 +1,20 @@
+window, headerbar, popover contents { background: @background; color: @text; }
+headerbar { border: none; box-shadow: none; min-height: 40px; }
+.main { padding: 8px 22px 20px; }
+button, entry, combobox button { background: @elevated; color: @text; border: 1px solid @border; border-radius: 10px; box-shadow: none; padding: 6px 12px; min-height: 22px; }
+headerbar button { background: transparent; border: none; }
+button:hover, combobox button:hover, row:hover { background: @hover; }
+button:focus-visible, entry:focus-within, combobox:focus-within button { outline: 2px solid @primary; outline-offset: 1px; }
+button:disabled, combobox:disabled { opacity: .55; }
+button.action { background: @primary; color: @background; font-weight: bold; border-color: transparent; }
+button.action:hover { background: mix(@primary,@text,.18); }
+.preview { border-radius: 14px; background: @surface; border: 1px solid @border; padding: 12px; }
+.thumb { background: @elevated; border-radius: 9px; color: @primary; }
+.title { font-weight: bold; font-size: 1.12em; }
+.subtle { color: @muted; font-size: .93em; }
+.error { color: @error; }
+progressbar trough, progressbar progress { min-width: 6px; padding: 0; margin: 0; border: none; min-height: 5px; border-radius: 6px; background: @elevated; }
+progressbar progress, check:checked { background: @primary; color: @background; }
+listview, listview row { background: @surface; color: @text; }
+listview row { padding: 5px; }
+listview row:hover { background: @hover; }

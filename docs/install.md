@@ -4,7 +4,7 @@
 
 ## Before installation
 
-Use a regular account on Void Linux with a working Xorg server, a session bus, Bash, Git and Python 3.11+. Check that your XBPS indexes are usable. The installer checks the OS, architecture, headers, programs and Python imports before building. Only x86_64 glibc has been exercised locally.
+Use a regular account on Void Linux with a working Xorg server, a session bus, Bash, Git and Python 3.12+. Check that your XBPS indexes are usable. The installer checks the OS, architecture, headers, programs and Python imports before building. Only x86_64 glibc has been exercised locally.
 
 ```sh
 git clone https://github.com/Mohamed8Zanaty/zdwm.git
@@ -17,6 +17,7 @@ The default includes the Control Center. Respond to the dependency prompt or use
 
 | Option | Result |
 | --- | --- |
+| `--zdown-only` | Install the standalone zdown binary, launcher and icon without switching desktop builds |
 | `--minimal` | Build the desktop without requiring PySide6 or installing an editor launcher |
 | `--with-control-center` | Require the editor even with the minimal option |
 | `--full` | Offer the available optional packages too |
@@ -29,6 +30,8 @@ The default includes the Control Center. Respond to the dependency prompt or use
 
 The exact checks live in [dependencies.py](../zdwm/dependencies.py) and [install.py](../zdwm/install.py).
 
+- Both zdwmd and zdown build with stable Rust and Cargo using committed lockfiles. Install GTK 4, GLib and XRandR development headers. The native bar runs a headless self-test before publication.
+- zdown uses yt-dlp with EJS and QuickJS, FFmpeg, curl, libnotify, MPV and Yazi. MPV loads uosc, MPRIS and a checksum-verified thumbfast script. The private Xournal++ build uses the matching upstream source tag, CMake and Ninja and retains the system binary.
 - Build tools include a C toolchain, make, pkg-config, the X11, Xft, Xinerama, XI, Xrender, Xext, Fontconfig, FreeType and Pango development headers. Install `base-devel` for a basic toolchain.
 - [PDF reading and editing](pdf-reader.md#install-or-upgrade-on-void) uses a [pinned private Zathura build](../patches/zathura/README.md) with GTK 4, Girara, one PDF plugin, embedded Python 3.12+, Poppler GLib, PyGObject, Pycairo and pikepdf. The installer checks build dependencies, verifies the source archive and installs the native reader alongside the distribution version.
 - The shared backend needs `python3-tomli-w`. The editor uses Void's split `python3-pyside6-widgets` package.
@@ -53,7 +56,7 @@ Before applying changes, zdwm saves the prior bytes and permissions of affected 
 
 The installer links `~/.local/bin/zdwm` and user desktop files. Add `~/.local/bin` to PATH in any external shell that cannot find it. The session prepares its own PATH. Repeated installation checks existing links and refuses conflicting files. Resolve reported conflicts manually after saving a copy.
 
-For a display manager that only reads system sessions, accept the install prompt or rerun with `--session-entry`. It writes `/usr/share/xsessions/zdwm.desktop`. Each user selecting that entry needs their own installation. Keep a known working login option until you have tried the new one. The greeter and display manager stay unchanged.
+For a display manager that only reads system sessions, accept the install prompt or rerun with `--session-entry`. It writes `/usr/share/xsessions/zanaty-dwm.desktop` with the display name **zdwm** and the installing account’s absolute launcher path. Existing session selections keep the historical ID. Use per-user startx configuration for separate installations on shared systems. Keep a known working login option until you have tried the new one. The greeter and display manager stay unchanged.
 
 For startx, back up your existing `~/.xinitrc` and use the following as its final session command. Keep your existing initialization commands.
 

@@ -7,13 +7,13 @@ To go back, close the private copy and open the usual Xournal++ launcher.
 Source: https://github.com/xournalpp/xournalpp
 """
 import os
-from pathlib import Path
 import re
 import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 UPSTREAM = "https://github.com/xournalpp/xournalpp.git"
 PREFIX = Path.home() / ".local" / "opt" / "xournalpp-solid"
@@ -111,7 +111,7 @@ def main():
             "cmake", "ninja|samurai", "gcc", "make", "pkg-config|pkgconf", "gettext", "help2man",
             "gtk+3-devel|gtk3-devel", "poppler-glib-devel|libpoppler-glib-devel|poppler-devel",
             "libxml2-devel", "libzip-devel", "librsvg-devel|librsvg2-devel", "zlib-devel",
-            "portaudio-devel|portaudio19-devel", "libsndfile-devel", "gtksourceview4-devel",
+            "portaudio-devel|portaudio19-devel", "portaudio-cpp-devel", "libsndfile-devel", "gtksourceview4-devel",
             "lua54-devel|lua5.4-devel|lua53-devel|lua5.3-devel|lua-devel", "qpdf-devel|libqpdf-devel",
             "libXi-devel", "libXext-devel",
         ])
