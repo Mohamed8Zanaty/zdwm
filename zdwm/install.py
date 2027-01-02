@@ -68,8 +68,9 @@ def dependencies(mode, gui):
 
     missing = {p for h, p in HEADER.items() if not (Path("/usr/include") / h).exists()}
     missing.update(pkg for cmd, pkg in REQUIRED.items() if not shutil.which(cmd))
-    from . import pdf_build
+    from . import mpv_config, pdf_build
 
+    missing.update(mpv_config.dependencies())
     missing.update(backend_packages())
     missing.update(pdf_build.dependencies())
     for module, package in (("cairo", "python3-cairo"), ("pikepdf", "python3-pikepdf")):
@@ -198,7 +199,7 @@ def build(folder, gui):
                 continue
             if (
                 directory == "config"
-                and f.relative_to(source).parts[0] not in ("kitty", "yazi", "picker")
+                and f.relative_to(source).parts[0] not in ("kitty", "yazi", "picker", "mpv")
                 and f.name
                 not in (
                     "config.jsonc",
@@ -446,6 +447,9 @@ def main():
             publish(LAST.readlink())
         else:
             load()
+            from . import mpv_config
+
+            mpv_config.install_thumbfast()
             from . import xournal_config
             xournal_config.install()
             RELEASES.mkdir(mode=0o700, parents=True, exist_ok=True)

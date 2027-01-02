@@ -60,6 +60,27 @@ class Integration(unittest.TestCase):
                     self.enterContext(patch.object(mod, k, v))
         self.enterContext(patch.dict(os.environ, ZDWM_SOCKET=""))
 
+    def test_mpv_themes_and_defaults(self):
+        path = self.cfg.parent / "mpv/mpv.conf"
+        path.parent.mkdir(parents=True)
+        path.write_text("volume=65\n")
+        mime = self.cfg.parent / "mimeapps.list"
+        original = "audio/mpeg=music.desktop;\nx-scheme-handler/https=browser.desktop;\n"
+        mime.write_text("[Default Applications]\nvideo/mp4=old.desktop;\n" + original)
+        for theme in model.THEMES:
+            store.apply({"theme": theme}, live=False)
+            p = render.palette(model.load())
+            ui = json.loads((model.GEN / "mpv/theme.json").read_text())
+            self.assertIn("foreground=" + p["primary"][1:], ui["uosc-color"])
+            self.assertEqual(ui["osd-color"], p["text"])
+            self.assertEqual(path.read_text().count("include="), 1)
+            self.assertTrue(path.read_text().endswith("volume=65\n"))
+            self.assertIn("video/mp4=mpv.desktop;old.desktop;", mime.read_text())
+            self.assertIn(original, mime.read_text())
+            yazi = tomllib.loads((model.GEN / "yazi/yazi.toml").read_text())
+            self.assertEqual(yazi["open"]["prepend_rules"][0]["use"][0], "mpv")
+        self.assertFalse(integrations.plan(model.load(), render.render(model.load(), "")).files)
+
     def test_notification_icons_follow_desktop(self):
         before = model.defaults()
         store.apply(before)

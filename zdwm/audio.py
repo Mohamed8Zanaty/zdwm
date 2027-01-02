@@ -7,7 +7,6 @@ import shutil
 import subprocess as sp
 import sys
 import time
-from decimal import ROUND_HALF_UP, Decimal
 
 
 def run(*args):
@@ -28,6 +27,8 @@ def run(*args):
 
 
 def volume(source=False):
+    from decimal import ROUND_HALF_UP, Decimal
+
     device = "SOURCE" if source else "SINK"
     raw = run("wpctl", "get-volume", f"@DEFAULT_AUDIO_{device}@") or ""
     match = re.fullmatch(r"Volume:\s*(\d+(?:[.,]\d+)?)\s*(\[MUTED\])?", raw)

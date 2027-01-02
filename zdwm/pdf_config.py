@@ -44,7 +44,7 @@ def backend_packages():
     raise ValueError("No Zathura PDF backend in the configured XBPS repositories")
 
 
-def associations(text, desktop):
+def associations(text, desktop, mimes=MIMES):
     # The Void desktop entry may omit PDF from MimeType. Register it explicitly.
     if not desktop:
         return text
@@ -55,7 +55,7 @@ def associations(text, desktop):
         match = re.search(r"(?ms)^" + re.escape(header) + r"\n(.*?)(?=^\[|\Z)", text)
         require(match, "Invalid MIME section")
         body = match[1]
-        for mime in MIMES:
+        for mime in mimes:
             pattern = r"(?m)^" + re.escape(mime) + r"[ \t]*=(.*)$"
             old = re.search(pattern, body)
             keep = [] if not old else [x for x in old[1].split(";") if x and x != desktop]

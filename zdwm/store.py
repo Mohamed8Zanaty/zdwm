@@ -14,7 +14,6 @@ from pathlib import Path
 
 import tomli_w
 
-from . import integrations
 from .model import (
     CONFIG,
     FILE,
@@ -29,7 +28,6 @@ from .model import (
     require,
     validate,
 )
-from .render import render, wall
 from .typography import CONTROLS
 
 
@@ -127,6 +125,8 @@ def contact(message):
 
 
 def consistent(c):
+    from .render import render
+
     if not GEN.is_symlink() or (GEN / "fastfetch.enabled").is_file() != c["fastfetch"]:
         return False
     return all(
@@ -186,6 +186,9 @@ def restore_apps(dry=False):
 
 
 def apply(cfg, expected=None, *, repair=False, live=True):
+    from . import integrations
+    from .render import render, wall
+
     c = validate(cfg)
     require(wall(c).is_file(), "Wallpaper unavailable. Select another image.")
     if c["wallpaper"]:

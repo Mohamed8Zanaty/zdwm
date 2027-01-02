@@ -1,10 +1,10 @@
-import argparse
 import os
 import shutil
 import subprocess as sp
+import sys
 from pathlib import Path
 
-from . import VERSION, store
+from . import VERSION
 from .model import (
     GEN,
     HOME,
@@ -16,15 +16,14 @@ from .model import (
     load,
     require,
 )
-from .render import palette
-from .system import doctor, theme_report
+
+LAUNCH_ITEMS = ("terminal", "editor", "files", "browser", "player", "menu", "run", "capture")
 
 
 def launch(item, c):
     if c["gtk_theme"] and os.getenv("GTK_THEME") in ("zdwm", "EmeraldMidnight", "EmeraldFirefox"):
         os.environ.pop("GTK_THEME", None)
     os.environ["TERMINAL"] = command(c["terminal"])[0]
-    p = palette(c)
     if item in ("menu", "run"):
         if shutil.which("rofi"):
             args = [
@@ -40,6 +39,9 @@ def launch(item, c):
                 GEN / "launcher.rasi",
             ]
         else:
+            from .render import palette
+
+            p = palette(c)
             args = [
                 "dmenu_run",
                 "-nb",
@@ -66,6 +68,23 @@ def launch(item, c):
 
 
 def main():
+    # The installed bindings use these exact forms. Leave help, invalid arguments
+    # and other invocations to argparse.
+    argv = sys.argv[1:]
+    if os.geteuid() != 0:
+        if len(argv) == 2 and argv[0] == "launch" and argv[1] in LAUNCH_ITEMS:
+            return launch(argv[1], load())
+        if argv == ["picker", "serve"]:
+            from .portal import Backend
+
+            return Backend().run()
+        if argv in (["session"], ["session", "--preview"]):
+            from .session import session
+
+            return session("--preview" in argv)
+
+    import argparse
+
     parser = argparse.ArgumentParser(prog="zdwm", description="Manage your zdwm desktop")
     sub = parser.add_subparsers(dest="cmd", required=True)
     for cmd in ("version", "backup", "update", "logout"):
@@ -109,15 +128,14 @@ def main():
         p.add_argument("name", nargs="?")
     sub.add_parser("wallpaper").add_argument("path", type=Path)
     sub.add_parser("custom").add_argument("index", type=int)
-    sub.add_parser("launch").add_argument(
-        "item",
-        choices=["terminal", "editor", "files", "browser", "player", "menu", "run", "capture"],
-    )
+    sub.add_parser("launch").add_argument("item", choices=LAUNCH_ITEMS)
     args = parser.parse_args()
     require(os.geteuid() != 0, "Run as your desktop user")
     cmd = args.cmd
     if cmd == "picker":
         if args.action in ("enable", "restore"):
+            from . import store
+
             rev = store.revision()
             store.apply(dict(load(), picker_enabled=args.action == "enable"), rev)
             print("Saved. Restart Firefox and log in again for portal discovery.")
@@ -150,6 +168,18 @@ def main():
             else "Picker failed"
         )
         return int(code > 1)
+    if cmd == "launch":
+        return launch(args.item, load())
+    if cmd == "version":
+        print("zdwm " + VERSION)
+        return
+    if cmd == "session":
+        from .session import session
+
+        return session(args.preview)
+
+    from . import store
+
     if cmd == "login":
         from .model import STATE
 
@@ -161,16 +191,9 @@ def main():
             store.write(target, args.choice + "\n")
         print("Next launch through the v1 entry:", args.choice)
         return
-    if cmd == "version":
-        print("zdwm " + VERSION)
-        return
     if cmd == "backup":
         print(store.backup())
         return
-    if cmd == "session":
-        from .session import session
-
-        return session(args.preview)
     if cmd == "logout":
         require(os.getenv("ZDWM_SOCKET"), "No zdwm session")
         os.execv(ROOT / "scripts/power.sh", ["power.sh", "logout"])
@@ -187,6 +210,8 @@ def main():
         require(sp.call(["git", "-C", root, "pull", "--ff-only"]) == 0, "Fast-forward unavailable")
         os.execv(root / "install.sh", [str(root / "install.sh"), "--upgrade"])
     if cmd == "doctor":
+        from .system import doctor, theme_report
+
         if args.fix:
             print("Regenerate zdwm files from validated preferences and keep a backup.")
             if args.yes or input("Continue? [y/N] ").lower() == "y":
@@ -219,8 +244,6 @@ def main():
         from .gui import show
 
         return show("Keyboard" if cmd == "shortcuts" else args.page)
-    if cmd == "launch":
-        return launch(args.item, c)
     if cmd == "custom":
         require(0 <= args.index < len(c["custom"]), "Unknown custom binding")
         argv = command(c["custom"][args.index]["command"])
@@ -271,6 +294,8 @@ def main():
         c = imported(Path(args.name) if args.action == "import" else store.profile(args.name), c)
     store.apply(c, rev)
     if cmd == "theme":
+        from .system import theme_report
+
         issues, notes = theme_report()
         print("\n".join(notes))
         return int(bool(issues))

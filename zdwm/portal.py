@@ -4,15 +4,13 @@ import contextlib
 import os
 import signal
 import subprocess as sp
-import tempfile
 import time
 from pathlib import Path
 
 from gi.repository import Gio, GLib
 
-from . import model, picker
+from . import model
 from .picker_config import INTERFACE
-from .store import write
 
 DESKTOP = "org.freedesktop.portal.Desktop"
 BACKEND = "org.freedesktop.impl.portal.desktop.zdwm"
@@ -41,6 +39,7 @@ class Request:
         self.child = self.tmp = self.timer = self.forward = None
         self.registration = self.bus.register_object(self.handle, server.request_api, self.close)
         server.pending[self.handle] = self
+        server.cancel_idle()
 
     def start(self):
         try:
@@ -65,6 +64,10 @@ class Request:
                     self.graphical_done,
                 )
                 return
+            import tempfile
+
+            from . import picker
+
             self.tmp = tempfile.TemporaryDirectory(
                 prefix="zdwm-picker-", dir=os.getenv("XDG_RUNTIME_DIR")
             )
@@ -97,13 +100,17 @@ class Request:
             if status or not (self.root / "chosen").exists():
                 self.finish(reply(1 if not status or (self.root / "ready").exists() else 2))
                 return False
-            paths, selected = picker.validate(self.root, self.settings)
+            from .picker import validate
+
+            paths, selected = validate(self.root, self.settings)
             result = {"uris": V("as", [p.as_uri() for p in paths])}
             if selected:
                 result["current_filter"] = V("(sa(us))", selected)
             if not self.settings["save"]:
                 result["writable"] = V("b", False)
             if model.load()["picker_remember"]:
+                from .store import write
+
                 folder = paths[-1] if self.settings["directory"] else paths[-1].parent
                 with contextlib.suppress(OSError, ValueError):
                     write(model.STATE / "picker-directory", os.fsencode(folder))
@@ -153,6 +160,7 @@ class Request:
             with contextlib.suppress(OSError):
                 self.tmp.cleanup()
         self.invocation.return_value(response)
+        self.server.when_idle()
 
 
 class Backend:
@@ -160,6 +168,8 @@ class Backend:
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         self.bus.set_exit_on_close(False)
         self.pending = {}
+        self.loop = GLib.MainLoop()
+        self.idle = self.name = None
         self.request_api = interface(REQUEST)
         self.bus.register_object(OBJECT, interface(INTERFACE), self.called)
         self.bus.signal_subscribe(
@@ -171,6 +181,47 @@ class Backend:
             Gio.DBusSignalFlags.NONE,
             self.owner_changed,
         )
+
+    def cancel_idle(self):
+        if self.idle is not None:
+            GLib.source_remove(self.idle)
+            self.idle = None
+
+    def when_idle(self, *_):
+        if not self.pending and self.idle is None:
+            if self.name is None:
+                self.loop.quit()
+            else:
+                self.idle = GLib.timeout_add(60_000, self.retire, priority=GLib.PRIORITY_LOW)
+        return False
+
+    def retire(self):
+        self.idle = None
+        if self.pending:
+            return False
+        # A manually started backend may not have a D-Bus service file.
+        try:
+            names = self.bus.call_sync(
+                BUS,
+                "/org/freedesktop/DBus",
+                BUS,
+                "ListActivatableNames",
+                None,
+                None,
+                Gio.DBusCallFlags.NONE,
+                2000,
+                None,
+            ).unpack()[0]
+        except GLib.Error:
+            return False
+        if BACKEND not in names:
+            return False
+        # Release the name first so new calls activate a fresh instance.
+        # Drain any calls already routed to this connection before exiting.
+        Gio.bus_unown_name(self.name)
+        self.name = None
+        GLib.idle_add(self.when_idle, priority=GLib.PRIORITY_LOW)
+        return False
 
     def owner_changed(self, bus, sender, path, iface, signal_name, params):
         _, old, _ = params.unpack()
@@ -198,23 +249,23 @@ class Backend:
             invocation.return_value(reply(2))
 
     def run(self):
-        loop = GLib.MainLoop()
-
         def stop(*_):
-            loop.quit()
+            self.loop.quit()
             return False
 
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, stop)
         self.bus.connect("closed", stop)
-        name = Gio.bus_own_name_on_connection(
-            self.bus, BACKEND, Gio.BusNameOwnerFlags.DO_NOT_QUEUE, None, stop
+        self.name = Gio.bus_own_name_on_connection(
+            self.bus, BACKEND, Gio.BusNameOwnerFlags.DO_NOT_QUEUE, self.when_idle, stop
         )
         try:
-            loop.run()
+            self.loop.run()
         finally:
             for request in list(self.pending.values()):
                 request.abort()
-            Gio.bus_unown_name(name)
+            self.cancel_idle()
+            if self.name is not None:
+                Gio.bus_unown_name(self.name)
 
 
 def test_dialog(kind, parent=0, options=None):

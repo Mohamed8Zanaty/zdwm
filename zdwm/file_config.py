@@ -91,6 +91,10 @@ def yazi(c, p):
         "yazi/" + str(path.relative_to(folder)): path.read_text() for path in folder.rglob("*.lua")
     }
     config = tomllib.loads((folder / "yazi.toml").read_text())
+    if Path(model.command(c["player"])[0]).name == "mpv":
+        config["open"]["prepend_rules"].insert(
+            0, {"mime": "video/*", "use": ["mpv", "play", "reveal"]}
+        )
     parent = 16 if c["show_parent"] else 0
     preview = c["preview_width"] if c["show_preview"] else 0
     config["mgr"] = dict(

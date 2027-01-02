@@ -11,6 +11,7 @@ image_alloc = 268435456
 image_bound = [8192, 8192]
 
 [opener]
+mpv = [{ run = "mpv -- %s", orphan = true, desc = "Play in MPV" }]
 browse = [{ run = "zdwm-files --archive %s1", block = true, desc = "Browse and extract…" }]
 open = [{ run = "gio open -- %s1", orphan = true, desc = "Default application" }]
 edit = [

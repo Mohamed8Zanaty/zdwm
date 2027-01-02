@@ -144,6 +144,30 @@ def supply():
     return num(b / "capacity"), read(b / "status", "No battery")
 
 
+def basic_battery():
+    b, st = supply()
+    return (
+        "8 AC"
+        if b < 0
+        else ("0" if st == "Charging" or b > 30 else "7" if b <= 15 else "5")
+        + (
+            " "
+            if st == "Charging"
+            else " "
+            if b >= 80
+            else " "
+            if b >= 55
+            else " "
+            if b >= 30
+            else " "
+            if b > 10
+            else " "
+        )
+        + str(b)
+        + "%"
+    )
+
+
 def light():
     b = next(Path("/sys/class/backlight").glob("*"), Path("/nonexistent"))
     top = num(b / "max_brightness")
@@ -197,12 +221,33 @@ def bluetooth():
 
 
 def emerald_bell():
-    pause = run("dunstctl", "is-paused").lower()
-    if pause not in ("true", "false"):
-        return "8 ?"
-    quiet = pause == "true"
-    v = run("dunstctl", "count", "waiting" if quiet else "history")
-    n = int(v) if v.isdecimal() else 0
+    # Read pause state and counts together instead of starting two shell pipelines.
+    try:
+        from gi.repository import Gio, GLib
+
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        props = bus.call_sync(
+            "org.freedesktop.Notifications",
+            "/org/freedesktop/Notifications",
+            "org.freedesktop.DBus.Properties",
+            "GetAll",
+            GLib.Variant("(s)", ("org.dunstproject.cmd0",)),
+            GLib.VariantType.new("(a{sv})"),
+            Gio.DBusCallFlags.NO_AUTO_START,
+            600,
+            None,
+        ).unpack()[0]
+        quiet = props["paused"]
+        n = props["waitingLength" if quiet else "historyLength"]
+        if type(quiet) is not bool or type(n) is not int or n < 0:
+            raise ValueError("Unexpected Dunst properties")
+    except Exception:
+        pause = run("dunstctl", "is-paused").lower()
+        if pause not in ("true", "false"):
+            return "8 ?"
+        quiet = pause == "true"
+        v = run("dunstctl", "count", "waiting" if quiet else "history")
+        n = int(v) if v.isdecimal() else 0
     return ("5" if quiet else ("0" if n else "8")) + (
         " " + str(n) if 0 < n < 100 else " 99+" if n else ""
     )
@@ -289,7 +334,14 @@ def publish(monitor):
         )
         prev, idle = total, now
         t = temp()
-        b, st = supply()
+        if battery_monitor and tick % 4 == 0 and cfg.get("battery_alerts", True):
+            try:
+                battery_label = battery_monitor.block()
+            except Exception as err:
+                print(err, file=sys.stderr)
+                battery_label = ""
+        if not cfg.get("battery_alerts", True):
+            battery_label = ""
         brightness = light()
         blocks = [
             f"0 {pct}%",
@@ -299,26 +351,7 @@ def publish(monitor):
             bt,
             "",
             "5 " + (str(brightness) + "%" if brightness >= 0 else "?"),
-            (
-                "8 AC"
-                if b < 0
-                else ("0" if st == "Charging" or b > 30 else "7" if b <= 15 else "5")
-                + (
-                    " "
-                    if st == "Charging"
-                    else " "
-                    if b >= 80
-                    else " "
-                    if b >= 55
-                    else " "
-                    if b >= 30
-                    else " "
-                    if b > 10
-                    else " "
-                )
-                + str(b)
-                + "%"
-            ),
+            battery_label or basic_battery(),
             "5" + keyboard(),
             "6 " + time.strftime(cfg.get("clock", "%a %d %b  %H:%M")),
             "7",
@@ -329,16 +362,6 @@ def publish(monitor):
         if tick % 2 == 0:
             music = emerald_music_block() if visible("music") else ""
         blocks.insert(9, music)
-        if battery_monitor and tick % 4 == 0 and cfg.get("battery_alerts", True):
-            try:
-                battery_label = battery_monitor.block()
-            except Exception as err:
-                print(err, file=sys.stderr)
-                battery_label = ""
-        if not cfg.get("battery_alerts", True):
-            battery_label = ""
-        if battery_label:
-            blocks[7] = battery_label
         if not icons:
             blocks = [
                 s[:1] + (fallback[i] + " " + re.sub(r"[\ue000-\uf8ff]", "", s[1:]).strip()).strip()

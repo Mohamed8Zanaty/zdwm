@@ -104,6 +104,21 @@ def stop(child):
             child.wait()
 
 
+@contextlib.contextmanager
+def child_events():
+    # A byte stays readable even if a child exits between poll() and select().
+    reader, writer = os.pipe2(os.O_NONBLOCK | os.O_CLOEXEC)
+    previous = signal.signal(signal.SIGCHLD, lambda *_: None)
+    wakeup = signal.set_wakeup_fd(writer, warn_on_full_buffer=False)
+    try:
+        yield reader
+    finally:
+        signal.set_wakeup_fd(wakeup)
+        signal.signal(signal.SIGCHLD, previous)
+        os.close(reader)
+        os.close(writer)
+
+
 class Session:
     def __init__(self, c, preview):
         self.c = c
@@ -304,6 +319,10 @@ class Session:
         )
 
     def serve(self, sock):
+        with child_events() as changes:
+            return self.supervise(sock, changes)
+
+    def supervise(self, sock, changes):
         try:
             wm = self.start("wm", ROOT / "dwm/dwm")
             for _ in range(40):
@@ -330,7 +349,14 @@ class Session:
                         self.start("", *args, owned=False)
                     except OSError as e:
                         print(e, file=self.log, flush=True)
-                if not select.select([sock], [], [], 1)[0]:
+                deadline = self.audio_check
+                if self.delayed:
+                    deadline = min(deadline, self.delayed[0][0]) if deadline else self.delayed[0][0]
+                timeout = max(0, deadline - time.monotonic()) if deadline else None
+                ready = select.select([sock, changes], [], [], timeout)[0]
+                if changes in ready:
+                    os.read(changes, 65536)
+                if sock not in ready:
                     continue
                 conn, _ = sock.accept()
                 with conn:

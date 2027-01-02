@@ -8,7 +8,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import model, pdf_config, picker_config
+from . import model, mpv_config, pdf_config, picker_config
 from .model import require
 from .render import palette
 
@@ -213,15 +213,20 @@ def plan(c, files):
         c["files"]
     )
     result.add("Zathura", cfg / "zathura/zathurarc", pdf_config.configure)
+    result.add("MPV", cfg / "mpv/mpv.conf", mpv_config.configure)
     reader = {"Zathura": pdf_config.ENTRY, "Unmanaged": None}.get(c["pdf_reader"], c["pdf_reader"])
-    if desktop or reader:
-        result.add(
-            "Default applications",
-            cfg / "mimeapps.list",
-            lambda text: pdf_config.associations(
-                directory_default(text, desktop) if desktop else text, reader
-            ),
-        )
+    use_mpv = Path(model.command(c["player"])[0]).name == "mpv"
+
+    def associations(text):
+        if desktop:
+            text = directory_default(text, desktop)
+        text = pdf_config.associations(text, reader)
+        if use_mpv:
+            text = pdf_config.associations(text, "mpv.desktop", mpv_config.VIDEO_MIMES)
+        return text
+
+    if desktop or reader or use_mpv:
+        result.add("Default applications", cfg / "mimeapps.list", associations)
     result.reopen.append("Yazi for changes to layout and key bindings")
     result.add("Bash", model.HOME / ".bashrc", bash_config)
     star = cfg / "starship.toml"

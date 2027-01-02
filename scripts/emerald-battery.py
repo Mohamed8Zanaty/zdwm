@@ -50,27 +50,27 @@ def val(p):
         return -1
 
 
+def battery_state():
+    for p in sorted(PS.glob("BAT*")):
+        if val(p / "present") != 0:
+            capacity = val(p / "capacity")
+            if capacity in range(101):
+                return p, capacity, read(p / "status") or "Unknown"
+    return None, -1, "No battery"
+
+
 def sample():
-    p = next(
-        (
-            i
-            for i in sorted(PS.glob("BAT*"))
-            if val(i / "present") != 0 and val(i / "capacity") in range(101)
-        ),
-        None,
-    )
+    p, b, st = battery_state()
     if not p:
         return -1, "No battery", "", "", ""
-    b = val(p / "capacity")
-    st = read(p / "status") or "Unknown"
     eta = health = ""
     watts = val(p / "power_now")
+    current = val(p / "current_now")
     if watts <= 0:
         v = val(p / "voltage_now")
-        a = val(p / "current_now")
-        if v > 0 and a > 0:
-            watts = v * a / 1000000
-    for unit, rate in [("energy", watts), ("charge", val(p / "current_now"))]:
+        if v > 0 and current > 0:
+            watts = v * current / 1000000
+    for unit, rate in [("energy", watts), ("charge", current)]:
         full = val(p / (unit + "_full"))
         design = val(p / (unit + "_full_design"))
         now = val(p / (unit + "_now"))
@@ -115,7 +115,7 @@ def source_ac():
         return True
     if states and all(v == "0" for v in states):
         return False
-    status = sample()[1]
+    status = battery_state()[2]
     return {"Charging": True, "Discharging": False}.get(status)
 
 

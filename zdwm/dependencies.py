@@ -1,5 +1,8 @@
 REQUIRED = {
     "/usr/bin/xournalpp": "xournalpp",
+    "mpv": "mpv",
+    "playerctl": "playerctl",
+    "yt-dlp": "yt-dlp",
     "zathura": "zathura",
     "pgrep": "procps-ng",
     "fc-list": "fontconfig",
@@ -52,7 +55,6 @@ OPTIONAL = {
     "nmcli": "NetworkManager",
     "bluetoothctl": "bluez",
     "brightnessctl": "brightnessctl",
-    "playerctl": "playerctl",
     "copyq": "copyq",
     "flameshot": "flameshot",
     "sensors": "lm_sensors",

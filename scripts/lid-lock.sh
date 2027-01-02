@@ -11,13 +11,18 @@ fi
 xset s "${ZDWM_IDLE:-0}" 0
 xss-lock --transfer-sleep-lock -- "$dir/emerald-lock.sh" foreground 9>&- &
 child=$!
-trap 'kill "$child" 2>/dev/null || true' EXIT
+listener=
+cleanup() {
+    if [[ -n $listener ]]; then kill "$listener" 2>/dev/null || :; fi
+    kill "$child" 2>/dev/null || :
+}
+trap cleanup EXIT
 trap 'exit' HUP INT TERM
 shopt -s nullglob
 lids=(/proc/acpi/button/lid/*/state)
 if (( ${#lids[@]} )) && [[ ${ZDWM_LID:-Lock only} == "Lock only" ]]; then
     prev=open
-    while kill -0 "$child" 2>/dev/null; do
+    check_lids() {
         state=open
         for lid in "${lids[@]}"; do
             if read -r _ value < "$lid" && [[ $value == closed ]]; then state=closed; fi
@@ -26,8 +31,36 @@ if (( ${#lids[@]} )) && [[ ${ZDWM_LID:-Lock only} == "Lock only" ]]; then
             xset s activate 9>&-
         fi
         prev=$state
-        sleep 1 9>&-
+    }
+
+    # acpid delivers button/lid events even when a docked lid is inhibited.
+    # Keep /proc as the source of truth for machines with multiple switches.
+    if [[ -S /run/acpid.socket ]] && command -v acpi_listen >/dev/null; then
+        exec 8< <(exec stdbuf -oL acpi_listen 9>&-)
+        listener=$!
+        check_lids
+        while kill -0 "$child" 2>/dev/null; do
+            if read -r -t 1 event <&8; then
+                if [[ $event == button/lid* ]]; then check_lids; fi
+            elif (( $? <= 128 )); then
+                # EOF or read error, fall back immediately.
+                kill "$listener" 2>/dev/null || :
+                wait "$listener" 2>/dev/null || :
+                listener=
+                break
+            fi
+        done
+        exec 8<&-
+    fi
+
+    # elogind's LidClosed need not emit change signals. On Linux, opening both
+    # ends of a private pipe gives Bash a timeout without forking sleep per tick.
+    exec 8<> <(:)
+    while kill -0 "$child" 2>/dev/null; do
+        check_lids
+        read -r -t 1 -u 8 _ || :
     done
+    exec 8>&-
 else
     echo "No readable ACPI lid file. Only elogind sleep/lock events are available." >&2
 fi
